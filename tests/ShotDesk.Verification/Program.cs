@@ -56,6 +56,7 @@ internal static class Program
             // Hotkey-Registrierung.
             ("Oberfläche: Hauptfenster-Workflow (Laden, Stil, Text, Undo, Kopieren, Speichern)", UiTests.MainWindow_FullEditorWorkflow),
             ("Oberfläche: Einstellungen anwenden, Hotkey wechseln und speichern", UiTests.MainWindow_AppliesAndPersistsSettings),
+            ("Oberfläche: Countdown zählt herunter, bricht ab und schließt sich", _ => UiTests.CountdownWindow_CountsDownAndCancels()),
             ("Oberfläche: Einstellungsdialog validiert Hotkey-Eingaben", _ => UiTests.SettingsWindow_ValidatesHotkeyInput()),
         };
 

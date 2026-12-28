@@ -6,6 +6,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using ShotDesk.App;
+using ShotDesk.App.Capture;
 using ShotDesk.App.Editor;
 using ShotDesk.App.Rendering;
 using ShotDesk.App.Services;
@@ -353,6 +354,86 @@ internal static class UiTests
         finally
         {
             dialog?.Close();
+        }
+    }
+
+    public static void CountdownWindow_CountsDownAndCancels()
+    {
+        EnsureApplication();
+
+        Check.Throws<ArgumentOutOfRangeException>(
+            () => new CountdownWindow(0),
+            "Ein Countdown mit 0 Sekunden muss abgelehnt werden.");
+
+        CountdownWindow? countdown = null;
+        try
+        {
+            countdown = new CountdownWindow(3);
+            int completed = 0;
+            int cancelled = 0;
+            countdown.Completed += (_, _) => completed++;
+            countdown.Cancelled += (_, _) => cancelled++;
+            countdown.Show();
+            PumpDispatcher();
+
+            TextBlock seconds = Find<TextBlock>(countdown, "SecondsText");
+            TextBlock message = Find<TextBlock>(countdown, "MessageText");
+            Check.Equal("3", seconds.Text, "Countdown muss mit der übergebenen Sekundenzahl beginnen.");
+            Check.Equal(3, countdown.RemainingSeconds, "Verbleibende Sekunden müssen 3 betragen.");
+            Check.False(countdown.IsFinished, "Frisch geöffneter Countdown darf nicht beendet sein.");
+
+            countdown.AdvanceOneSecond();
+            Check.Equal("2", seconds.Text, "Nach einer Sekunde muss die Anzeige auf 2 stehen.");
+            Check.True(message.Text.Contains("2 Sekunden", StringComparison.Ordinal), "Hinweis muss die verbleibenden Sekunden nennen.");
+
+            countdown.AdvanceOneSecond();
+            Check.Equal("1", seconds.Text, "Nach zwei Sekunden muss die Anzeige auf 1 stehen.");
+            Check.True(message.Text.Contains("1 Sekunde ", StringComparison.Ordinal) || message.Text.EndsWith("1 Sekunde aufgenommen.", StringComparison.Ordinal),
+                "Bei einer verbleibenden Sekunde muss der Hinweis Singular verwenden.");
+            Check.Equal(0, completed, "Vor Ablauf darf kein Abschluss gemeldet werden.");
+
+            countdown.AdvanceOneSecond();
+            Check.True(countdown.IsFinished, "Nach Ablauf muss der Countdown beendet sein.");
+            Check.Equal(1, completed, "Ablauf muss genau einmal Completed auslösen.");
+            Check.Equal(0, cancelled, "Ablauf darf nicht als Abbruch gelten.");
+            PumpDispatcher();
+            Check.False(countdown.IsVisible, "Countdown-Fenster muss sich nach Ablauf selbst schließen.");
+            countdown.AdvanceOneSecond();
+            Check.Equal(1, completed, "Weitere Ticks nach Ablauf dürfen nichts mehr auslösen.");
+            countdown.Close();
+            countdown = null;
+
+            countdown = new CountdownWindow(5);
+            completed = 0;
+            cancelled = 0;
+            countdown.Completed += (_, _) => completed++;
+            countdown.Cancelled += (_, _) => cancelled++;
+            countdown.Show();
+            PumpDispatcher();
+            countdown.AdvanceOneSecond();
+            Button cancel = Find<Button>(countdown, "CancelButton");
+            RaiseClick(cancel);
+            PumpDispatcher();
+            Check.True(countdown.IsFinished, "Abbrechen muss den Countdown beenden.");
+            Check.Equal(0, completed, "Abbruch darf nicht Completed auslösen.");
+            Check.Equal(1, cancelled, "Abbruch muss genau einmal Cancelled auslösen.");
+            Check.False(countdown.IsVisible, "Abgebrochener Countdown muss geschlossen sein.");
+            countdown.Close();
+            countdown = null;
+
+            // Schließen ohne Abbrechen-Schaltfläche (z. B. Alt+F4) gilt ebenfalls als Abbruch.
+            countdown = new CountdownWindow(2);
+            cancelled = 0;
+            countdown.Cancelled += (_, _) => cancelled++;
+            countdown.Show();
+            PumpDispatcher();
+            countdown.Close();
+            Check.Equal(1, cancelled, "Schließen des Countdown-Fensters muss als Abbruch gemeldet werden.");
+            countdown = null;
+        }
+        finally
+        {
+            countdown?.Close();
         }
     }
 

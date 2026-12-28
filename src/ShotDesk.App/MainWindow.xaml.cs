@@ -456,6 +456,7 @@ public partial class MainWindow : Window
         _isCapturing = true;
         BitmapSource? captured = null;
         Exception? captureError = null;
+        bool cancelledByUser = false;
 
         try
         {
@@ -472,6 +473,20 @@ public partial class MainWindow : Window
             // es tatsächlich vom Desktop entfernt hat, bevor der Desktop gelesen wird.
             Hide();
             await Task.Delay(220);
+
+            if (_captureDelaySeconds > 0)
+            {
+                bool countdownCompleted = await RunCountdownAsync(_captureDelaySeconds);
+                if (!countdownCompleted)
+                {
+                    cancelledByUser = true;
+                    return;
+                }
+
+                // Das Countdown-Fenster wurde bereits geschlossen; dem Fenstermanager
+                // kurz Zeit geben, es vom Desktop zu entfernen, bevor Pixel gelesen werden.
+                await Task.Delay(200);
+            }
 
             PixelRect virtualBounds = ScreenCapturer.GetVirtualScreenBounds();
             BitmapSource desktop = ScreenCapturer.CaptureVirtualScreen();
@@ -501,6 +516,16 @@ public partial class MainWindow : Window
             RestoreMainWindowAfterCapture();
         }
 
+        if (cancelledByUser)
+        {
+            if (!_isClosing)
+            {
+                SetStatus("Aufnahme abgebrochen.");
+            }
+
+            return;
+        }
+
         if (captureError is not null)
         {
             if (!_isClosing)
@@ -518,6 +543,22 @@ public partial class MainWindow : Window
                 $"Screenshot mit {captured.PixelWidth} × {captured.PixelHeight} Pixeln aufgenommen. " +
                 "Bearbeite ihn und speichere oder kopiere das Ergebnis.");
         }
+    }
+
+    /// <summary>
+    /// Zeigt den Countdown und wartet auf Ablauf oder Abbruch. Das Countdown-Fenster
+    /// ist zu diesem Zeitpunkt bereits geschlossen, sodass der Aufrufer nur noch kurz
+    /// warten muss, bevor er den Desktop liest.
+    /// </summary>
+    private static async Task<bool> RunCountdownAsync(int seconds)
+    {
+        var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var countdown = new CountdownWindow(seconds);
+        countdown.Completed += (_, _) => completion.TrySetResult(true);
+        countdown.Cancelled += (_, _) => completion.TrySetResult(false);
+        countdown.Closed += (_, _) => completion.TrySetResult(false);
+        countdown.Show();
+        return await completion.Task;
     }
 
     private void RestoreMainWindowAfterCapture()
