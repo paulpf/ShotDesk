@@ -1,6 +1,7 @@
 using System.Threading;
 using System.Windows;
 using System.Windows.Threading;
+using ShotDesk.App.Services;
 
 namespace ShotDesk.App;
 
@@ -36,7 +37,9 @@ public partial class App : Application
 
         DispatcherUnhandledException += OnDispatcherUnhandledException;
 
-        var window = new MainWindow();
+        SettingsStore settingsStore = SettingsStore.CreateDefault();
+        SettingsLoadResult loadResult = settingsStore.Load();
+        var window = new MainWindow(loadResult.Settings, settingsStore, loadResult.Warning);
         MainWindow = window;
         window.Show();
     }

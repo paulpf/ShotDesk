@@ -8,6 +8,7 @@ using System.Windows.Threading;
 using ShotDesk.App;
 using ShotDesk.App.Editor;
 using ShotDesk.App.Rendering;
+using ShotDesk.App.Services;
 using ShotDesk.Core;
 
 namespace ShotDesk.Verification;
@@ -26,10 +27,7 @@ internal static class UiTests
 
     public static void MainWindow_FullEditorWorkflow(string outputDirectory)
     {
-        // Die Anwendung einmalig initialisieren, damit Application.Current und alle
-        // in App.xaml definierten Styles/Brushes für das Fenster verfügbar sind.
-        var app = new ShotDesk.App.App();
-        app.InitializeComponent();
+        EnsureApplication();
 
         MainWindow? window = null;
         try
@@ -290,6 +288,223 @@ internal static class UiTests
                     // Bereinigungsfehler dürfen das ursprüngliche Testergebnis nicht verdecken.
                 }
             }
+        }
+    }
+
+    public static void SettingsWindow_ValidatesHotkeyInput()
+    {
+        EnsureApplication();
+
+        SettingsWindow? dialog = null;
+        try
+        {
+            var initial = new HotkeyGesture(
+                HotkeyModifiers.Control | HotkeyModifiers.Shift,
+                HotkeyKey.F12);
+            dialog = new SettingsWindow(initial);
+            dialog.Show();
+            PumpDispatcher();
+
+            CheckBox control = Find<CheckBox>(dialog, "ControlCheckBox");
+            CheckBox alt = Find<CheckBox>(dialog, "AltCheckBox");
+            CheckBox shift = Find<CheckBox>(dialog, "ShiftCheckBox");
+            ComboBox keyBox = Find<ComboBox>(dialog, "KeyComboBox");
+            TextBlock preview = Find<TextBlock>(dialog, "PreviewText");
+            TextBlock validation = Find<TextBlock>(dialog, "ValidationText");
+            Button apply = Find<Button>(dialog, "ApplyButton");
+            Button reset = Find<Button>(dialog, "ResetButton");
+
+            Check.True(control.IsChecked == true && alt.IsChecked == false && shift.IsChecked == true,
+                "Dialog muss die übergebenen Modifikatoren vorbelegen.");
+            Check.Equal(HotkeyKey.F12, keyBox.SelectedValue, "Dialog muss die übergebene Taste vorbelegen.");
+            Check.Equal("Strg+Umschalt+F12", preview.Text, "Vorschau muss die übergebene Kombination anzeigen.");
+            Check.Equal(Visibility.Collapsed, validation.Visibility, "Bei gültiger Kombination darf keine Warnung erscheinen.");
+            Check.True(apply.IsEnabled, "Übernehmen muss bei gültiger Kombination aktiv sein.");
+            Check.True(dialog.SelectedHotkey is null, "Vor dem Übernehmen darf keine Auswahl gemeldet sein.");
+
+            // Ohne Modifikator ist die Kombination ungültig.
+            control.IsChecked = false;
+            shift.IsChecked = false;
+            PumpDispatcher();
+            Check.Equal("unvollständig", preview.Text, "Ohne Modifikator muss die Vorschau unvollständig sein.");
+            Check.Equal(Visibility.Visible, validation.Visibility, "Ohne Modifikator muss eine Warnung erscheinen.");
+            Check.False(apply.IsEnabled, "Übernehmen muss ohne Modifikator deaktiviert sein.");
+
+            // Standard-Schaltfläche setzt Strg+Alt+S.
+            RaiseClick(reset);
+            PumpDispatcher();
+            Check.True(control.IsChecked == true && alt.IsChecked == true && shift.IsChecked == false,
+                "Standard muss Strg+Alt und nicht Umschalt setzen.");
+            Check.Equal("Strg+Alt+S", preview.Text, "Standard muss die Vorschau Strg+Alt+S zeigen.");
+            Check.True(apply.IsEnabled, "Nach dem Zurücksetzen muss Übernehmen aktiv sein.");
+            Check.Equal(Visibility.Collapsed, validation.Visibility, "Nach dem Zurücksetzen darf keine Warnung bleiben.");
+
+            // Andere Kombination: nur Strg + F9.
+            alt.IsChecked = false;
+            control.IsChecked = true;
+            keyBox.SelectedValue = HotkeyKey.F9;
+            PumpDispatcher();
+            Check.Equal("Strg+F9", preview.Text, "Vorschau muss der manuellen Auswahl folgen.");
+            Check.True(apply.IsEnabled, "Gültige manuelle Auswahl muss Übernehmen erlauben.");
+
+            dialog.Close();
+            dialog = null;
+        }
+        finally
+        {
+            dialog?.Close();
+        }
+    }
+
+    public static void MainWindow_AppliesAndPersistsSettings(string outputDirectory)
+    {
+        EnsureApplication();
+
+        string root = Path.Combine(outputDirectory, "ui-settings-test");
+        if (Directory.Exists(root))
+        {
+            Directory.Delete(root, recursive: true);
+        }
+
+        Directory.CreateDirectory(root);
+        var store = new SettingsStore(Path.Combine(root, "settings.json"));
+        var initial = new AppSettings
+        {
+            Hotkey = HotkeyGesture.Default,
+            CaptureTarget = CaptureTarget.Window,
+            CaptureDelaySeconds = 5,
+            LastDirectory = root,
+            StyleColor = new ArgbColor(255, 0x1E, 0x88, 0xE5),
+            StrokeThickness = 6,
+            FontSize = 32,
+            WindowWidth = 1180,
+            WindowHeight = 720,
+            WindowMaximized = false,
+        };
+        Check.True(store.Save(initial).Success, "Ausgangseinstellungen müssen gespeichert werden können.");
+        SettingsLoadResult loaded = store.Load();
+
+        MainWindow? window = null;
+        try
+        {
+            window = new MainWindow(loaded.Settings, store, loaded.Warning);
+            window.Show();
+            PumpDispatcher();
+
+            EditorView editor = GetField<EditorView>(window, "_editor");
+            StackPanel toolPanel = Find<StackPanel>(window, "ToolPanel");
+            RadioButton regionButton = Find<RadioButton>(window, "CaptureRegionButton");
+            RadioButton windowButton = Find<RadioButton>(window, "CaptureWindowButton");
+            ComboBox delayBox = Find<ComboBox>(window, "CaptureDelayBox");
+            Button captureButton = Find<Button>(window, "CaptureButton");
+            Button emptyCaptureButton = Find<Button>(window, "EmptyCaptureButton");
+            Button settingsButton = Find<Button>(window, "SettingsButton");
+            TextBlock hotkeyHint = Find<TextBlock>(window, "HotkeyHintText");
+            TextBlock emptyHint = Find<TextBlock>(window, "EmptyCaptureHintText");
+
+            Rect workArea = SystemParameters.WorkArea;
+            double expectedWidth = Math.Clamp(1180, window.MinWidth, Math.Max(window.MinWidth, workArea.Width));
+            double expectedHeight = Math.Clamp(720, window.MinHeight, Math.Max(window.MinHeight, workArea.Height));
+            Check.Near(expectedWidth, window.Width, 1.0, "Gespeicherte Fensterbreite muss übernommen werden.");
+            Check.Near(expectedHeight, window.Height, 1.0, "Gespeicherte Fensterhöhe muss übernommen werden.");
+
+            Check.Equal(new ArgbColor(255, 0x1E, 0x88, 0xE5), editor.CurrentColor, "Gespeicherte Farbe muss im Editor ankommen.");
+            Check.Near(6, editor.CurrentStrokeThickness, 1e-9, "Gespeicherte Linienstärke muss im Editor ankommen.");
+            Check.Near(32, editor.CurrentFontSize, 1e-9, "Gespeicherte Schriftgröße muss im Editor ankommen.");
+            Check.True(FindRadioByTag(toolPanel, "Colors", "#FF1E88E5").IsChecked == true, "Gespeicherte Farbe muss in der Werkzeugleiste markiert sein.");
+            Check.True(FindRadioByTag(toolPanel, "Thickness", "6").IsChecked == true, "Gespeicherte Linienstärke muss markiert sein.");
+            Check.True(FindRadioByTag(toolPanel, "FontSize", "32").IsChecked == true, "Gespeicherte Schriftgröße muss markiert sein.");
+
+            Check.True(windowButton.IsChecked == true && regionButton.IsChecked == false, "Gespeicherter Aufnahmemodus „Fenster“ muss vorausgewählt sein.");
+            Check.Equal(2, delayBox.SelectedIndex, "Gespeicherte Verzögerung 5 s muss Index 2 (Sofort, 3 s, 5 s, 10 s) entsprechen.");
+            Check.Equal("Hotkey: Strg+Alt+S", hotkeyHint.Text, "Hotkey-Hinweis muss den Standard anzeigen.");
+            Check.Equal("Globaler Hotkey: Strg+Alt+S · 5 s Verzögerung", emptyHint.Text, "Leerzustand muss Hotkey und Verzögerung zeigen.");
+            Check.Equal("Fenster aufnehmen nach 5 s (Strg+Alt+S)", captureButton.ToolTip as string, "Aufnehmen-Tooltip muss Modus, Verzögerung und Hotkey nennen.");
+            Check.Equal("Fenster aufnehmen", emptyCaptureButton.Content, "Leerzustand-Schaltfläche muss den aktiven Modus nennen.");
+            Check.True(settingsButton.IsEnabled, "Einstellungen müssen im Leerzustand verfügbar sein.");
+            Check.True(editor.Screenshot is null, "Einstellungstest darf keinen Screenshot laden.");
+
+            // Wechsel auf Bereich, Verzögerung 10 s und neue Stilwerte.
+            regionButton.IsChecked = true;
+            delayBox.SelectedIndex = 3;
+            FindRadioByTag(toolPanel, "Colors", "#FF43A047").IsChecked = true;
+            FindRadioByTag(toolPanel, "Thickness", "8").IsChecked = true;
+            FindRadioByTag(toolPanel, "FontSize", "48").IsChecked = true;
+            window.Width = 1120;
+            window.Height = 700;
+            PumpDispatcher();
+
+            Check.Equal("Hotkey: Strg+Alt+S", hotkeyHint.Text, "Hotkey-Hinweis darf sich beim Moduswechsel nicht ändern.");
+            Check.Equal("Globaler Hotkey: Strg+Alt+S · 10 s Verzögerung", emptyHint.Text, "Leerzustand muss die neue Verzögerung zeigen.");
+            Check.Equal("Bereich aufnehmen nach 10 s (Strg+Alt+S)", captureButton.ToolTip as string, "Tooltip muss nach Wechsel Modus und Verzögerung nennen.");
+            Check.Equal("Bereich aufnehmen", emptyCaptureButton.Content, "Leerzustand-Schaltfläche muss auf Bereich wechseln.");
+
+            SettingsLoadResult afterOptionChange = store.Load();
+            Check.Equal(CaptureTarget.Region, afterOptionChange.Settings.CaptureTarget, "Moduswechsel muss sofort gespeichert werden.");
+            Check.Equal(10, afterOptionChange.Settings.CaptureDelaySeconds, "Verzögerung muss sofort gespeichert werden.");
+            Check.Equal(initial.Hotkey, afterOptionChange.Settings.Hotkey, "Hotkey darf sich beim Moduswechsel nicht ändern.");
+
+            // Hotkey wechseln: muss global registriert werden und die Oberfläche aktualisieren.
+            var newHotkey = new HotkeyGesture(
+                HotkeyModifiers.Control | HotkeyModifiers.Alt | HotkeyModifiers.Shift,
+                HotkeyKey.F11);
+            bool hotkeyChanged = window.TryChangeHotkey(newHotkey, out string? hotkeyError);
+            Check.True(hotkeyChanged, $"Hotkey-Wechsel auf {newHotkey.DisplayName} muss gelingen ({hotkeyError}).");
+            Check.Equal(newHotkey, GetField<HotkeyGesture>(window, "_hotkey"), "Neuer Hotkey muss intern gespeichert sein.");
+            Check.True(GetField<bool>(window, "_hotkeyRegistered"), "Neuer Hotkey muss global registriert sein.");
+            Check.Equal("Hotkey: Strg+Alt+Umschalt+F11", hotkeyHint.Text, "Hotkey-Hinweis muss den neuen Hotkey zeigen.");
+            Check.Equal("Bereich aufnehmen nach 10 s (Strg+Alt+Umschalt+F11)", captureButton.ToolTip as string, "Tooltip muss den neuen Hotkey zeigen.");
+
+            bool invalidChanged = window.TryChangeHotkey(new HotkeyGesture(HotkeyModifiers.None, HotkeyKey.F11), out string? invalidError);
+            Check.False(invalidChanged, "Ungültiger Hotkey ohne Modifikator muss abgelehnt werden.");
+            Check.True(invalidError is not null, "Abgelehnter Hotkey muss eine Fehlermeldung liefern.");
+            Check.Equal(newHotkey, GetField<HotkeyGesture>(window, "_hotkey"), "Abgelehnter Hotkey darf den aktiven Hotkey nicht ändern.");
+            Check.True(GetField<bool>(window, "_hotkeyRegistered"), "Abgelehnter Hotkey darf die bestehende Registrierung nicht verlieren.");
+
+            // Schließen speichert Hotkey, Stil, letzten Ordner und Fenstergröße.
+            window.Close();
+            window = null;
+
+            SettingsLoadResult final = store.Load();
+            Check.Equal<string?>(null, final.Warning, "Beim Speichern dürfen keine ungültigen Werte entstehen.");
+            Check.Equal(newHotkey, final.Settings.Hotkey, "Geänderter Hotkey muss gespeichert sein.");
+            Check.Equal(CaptureTarget.Region, final.Settings.CaptureTarget, "Aufnahmemodus muss gespeichert sein.");
+            Check.Equal(10, final.Settings.CaptureDelaySeconds, "Verzögerung muss gespeichert sein.");
+            Check.Equal(new ArgbColor(255, 0x43, 0xA0, 0x47), final.Settings.StyleColor, "Gewählte Farbe muss gespeichert sein.");
+            Check.Equal(8.0, final.Settings.StrokeThickness, "Gewählte Linienstärke muss gespeichert sein.");
+            Check.Equal(48.0, final.Settings.FontSize, "Gewählte Schriftgröße muss gespeichert sein.");
+            Check.Equal(root, final.Settings.LastDirectory, "Zuletzt verwendeter Ordner muss gespeichert sein.");
+            Check.Near(1120, final.Settings.WindowWidth, 1.0, "Fensterbreite muss gespeichert sein.");
+            Check.Near(700, final.Settings.WindowHeight, 1.0, "Fensterhöhe muss gespeichert sein.");
+            Check.False(final.Settings.WindowMaximized, "Nicht maximiertes Fenster muss ohne Maximiert-Flag gespeichert werden.");
+        }
+        finally
+        {
+            if (window is not null)
+            {
+                try
+                {
+                    InvokePrivate(window, "SetDirty", false);
+                    window.Close();
+                }
+                catch
+                {
+                }
+            }
+        }
+    }
+
+    private static void EnsureApplication()
+    {
+        // WPF erlaubt pro Prozess nur eine Application-Instanz; alle UI-Tests teilen sie sich.
+        if (Application.Current is null)
+        {
+            var app = new ShotDesk.App.App();
+            app.InitializeComponent();
+
+            // Im Test schließen die Fenster nacheinander; ein automatisches Beenden der
+            // Application beim Schließen des ersten Fensters würde spätere Tests stören.
+            app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
         }
     }
 

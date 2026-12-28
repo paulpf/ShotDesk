@@ -32,7 +32,10 @@ public partial class MainWindow : Window
 
     private readonly AnnotationDocument _document = new();
     private readonly EditorView _editor;
+    private readonly SettingsStore? _settingsStore;
+    private readonly string? _settingsWarning;
 
+    private AppSettings _settings;
     private BitmapSource? _screenshot;
     private string? _currentFilePath;
     private string? _lastDirectory;
@@ -44,17 +47,41 @@ public partial class MainWindow : Window
     private bool _isSyncingControls;
     private bool _isClosing;
 
-    private ArgbColor _currentColor = new(255, 229, 57, 53);
-    private double _currentStrokeThickness = 4;
-    private double _currentFontSize = 24;
+    private HotkeyGesture _hotkey;
+    private CaptureTarget _captureMode;
+    private int _captureDelaySeconds;
+
+    private ArgbColor _currentColor;
+    private double _currentStrokeThickness;
+    private double _currentFontSize;
 
     private IntPtr _windowHandle;
     private HwndSource? _hwndSource;
     private bool _hotkeyRegistered;
 
+    /// <summary>Konstruktor ohne Einstellungsdatei (z. B. für Tests); nutzt reine Standardwerte.</summary>
     public MainWindow()
+        : this(AppSettings.Default, settingsStore: null, settingsWarning: null)
     {
+    }
+
+    internal MainWindow(AppSettings settings, SettingsStore? settingsStore, string? settingsWarning = null)
+    {
+        _settings = (settings ?? AppSettings.Default).Normalize();
+        _settingsStore = settingsStore;
+        _settingsWarning = settingsWarning;
+
+        _hotkey = _settings.Hotkey;
+        _captureMode = _settings.CaptureTarget;
+        _captureDelaySeconds = _settings.CaptureDelaySeconds;
+        _currentColor = _settings.StyleColor;
+        _currentStrokeThickness = _settings.StrokeThickness;
+        _currentFontSize = _settings.FontSize;
+        _lastDirectory = ExistingDirectoryOrNull(_settings.LastDirectory);
+
         InitializeComponent();
+        ApplyWindowGeometry(_settings);
+        ApplyInitialUiFromSettings();
 
         _editor = new EditorView(_document);
         EditorHost.Child = _editor;
@@ -67,6 +94,42 @@ public partial class MainWindow : Window
         Closed += OnClosed;
     }
 
+    private void ApplyWindowGeometry(AppSettings settings)
+    {
+        // Gespeicherte Maße werden auf den verfügbaren Arbeitsbereich begrenzt, damit
+        // das Fenster nach einem Monitorwechsel nicht außerhalb des Bildschirms landet.
+        Rect workArea = SystemParameters.WorkArea;
+        double maxWidth = Math.Max(MinWidth, workArea.Width > 0 ? workArea.Width : settings.WindowWidth);
+        double maxHeight = Math.Max(MinHeight, workArea.Height > 0 ? workArea.Height : settings.WindowHeight);
+        Width = Math.Clamp(settings.WindowWidth, MinWidth, maxWidth);
+        Height = Math.Clamp(settings.WindowHeight, MinHeight, maxHeight);
+
+        if (settings.WindowMaximized)
+        {
+            WindowState = WindowState.Maximized;
+        }
+    }
+
+    private void ApplyInitialUiFromSettings()
+    {
+        CaptureDelayBox.ItemsSource = new[] { "Sofort", "3 s", "5 s", "10 s" };
+
+        _isSyncingControls = true;
+        try
+        {
+            CaptureRegionButton.IsChecked = _captureMode == CaptureTarget.Region;
+            CaptureWindowButton.IsChecked = _captureMode == CaptureTarget.Window;
+            CaptureDelayBox.SelectedIndex = Array.IndexOf(AppSettings.AllowedCaptureDelays, _captureDelaySeconds);
+            _ = TryCheckRadioByTag(ToolPanel, _currentColor.ToHex());
+            _ = TryCheckRadioByTag(ToolPanel, _currentStrokeThickness.ToString("0.##", CultureInfo.InvariantCulture));
+            _ = TryCheckRadioByTag(ToolPanel, _currentFontSize.ToString("0.##", CultureInfo.InvariantCulture));
+        }
+        finally
+        {
+            _isSyncingControls = false;
+        }
+    }
+
     private void OnWindowSourceInitialized(object? sender, EventArgs e)
     {
         var helper = new WindowInteropHelper(this);
@@ -76,19 +139,21 @@ public partial class MainWindow : Window
         _hwndSource = HwndSource.FromHwnd(_windowHandle);
         _hwndSource?.AddHook(WndProc);
 
-        // Globaler Hotkey: Strg+Alt+S. Bewusst nicht Strg+Shift+S, weil das in vielen
-        // Programmen „Speichern unter“ bedeutet und global belegt nicht höflich wäre.
-        _hotkeyRegistered = NativeMethods.RegisterHotKey(
-            _windowHandle,
-            NativeMethods.HotkeyId,
-            NativeMethods.ModControl | NativeMethods.ModAlt | NativeMethods.ModNoRepeat,
-            NativeMethods.VirtualKeyS);
+        // Der Hotkey ist standardmäßig Strg+Alt+S (bewusst nicht Strg+Shift+S, weil das
+        // in vielen Programmen „Speichern unter“ bedeutet) und kann in den Einstellungen
+        // geändert werden. Schlägt die Registrierung fehl, bleibt der lokale Fallback.
+        _hotkeyRegistered = TryRegisterHotkey(_hotkey);
 
         if (!_hotkeyRegistered)
         {
             SetStatus(
-                "Der globale Hotkey Strg+Alt+S ist bereits belegt. Nutze die Schaltfläche „Aufnehmen“.",
+                $"Der globale Hotkey {_hotkey.DisplayName} ist bereits belegt. " +
+                "Du kannst einen anderen Hotkey in den Einstellungen wählen oder „Aufnehmen“ nutzen.",
                 isWarning: true);
+        }
+        else if (!string.IsNullOrWhiteSpace(_settingsWarning))
+        {
+            SetStatus(_settingsWarning, isWarning: true);
         }
     }
 
@@ -99,6 +164,7 @@ public partial class MainWindow : Window
         _editor.CurrentStrokeThickness = _currentStrokeThickness;
         _editor.CurrentFontSize = _currentFontSize;
 
+        UpdateCaptureUi();
         UpdateZoomLabels();
         UpdateCommandStates();
         UpdateTitle();
@@ -123,6 +189,72 @@ public partial class MainWindow : Window
         }
     }
 
+    private bool TryRegisterHotkey(HotkeyGesture gesture)
+    {
+        if (_windowHandle == IntPtr.Zero || !gesture.IsValid)
+        {
+            return false;
+        }
+
+        uint modifiers = NativeMethods.ToWin32HotkeyModifiers(gesture.Modifiers) | NativeMethods.ModNoRepeat;
+        return NativeMethods.RegisterHotKey(
+            _windowHandle,
+            NativeMethods.HotkeyId,
+            modifiers,
+            (uint)gesture.VirtualKey);
+    }
+
+    /// <summary>
+    /// Registriert einen neuen globalen Hotkey. Schlägt das fehl (z. B. weil ein anderes
+    /// Programm die Kombination belegt), wird der bisherige Hotkey wiederhergestellt und
+    /// <c>false</c> zurückgegeben. Der lokale Fallback nutzt stets <see cref="_hotkey"/>.
+    /// </summary>
+    internal bool TryChangeHotkey(HotkeyGesture gesture, out string? error)
+    {
+        if (!gesture.IsValid)
+        {
+            error = "Der gewählte Hotkey ist ungültig. Bitte mindestens eine Modifikatortaste und eine unterstützte Taste wählen.";
+            return false;
+        }
+
+        if (gesture == _hotkey)
+        {
+            error = null;
+            return true;
+        }
+
+        HotkeyGesture previous = _hotkey;
+        bool wasRegistered = _hotkeyRegistered;
+
+        if (wasRegistered)
+        {
+            _ = NativeMethods.UnregisterHotKey(_windowHandle, NativeMethods.HotkeyId);
+            _hotkeyRegistered = false;
+        }
+
+        if (TryRegisterHotkey(gesture))
+        {
+            _hotkey = gesture;
+            _hotkeyRegistered = true;
+            _settings = _settings with { Hotkey = gesture };
+            UpdateCaptureUi();
+            error = null;
+            return true;
+        }
+
+        // Fehlversuch: den zuvor funktionierenden globalen Hotkey wieder aktivieren.
+        if (wasRegistered)
+        {
+            _hotkeyRegistered = TryRegisterHotkey(previous);
+        }
+
+        error =
+            $"Der Hotkey {gesture.DisplayName} konnte nicht registriert werden. " +
+            "Möglicherweise ist er bereits durch ein anderes Programm belegt.";
+        UpdateCaptureUi();
+        return false;
+    }
+
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
         if (msg == NativeMethods.WmHotkey && wParam.ToInt32() == NativeMethods.HotkeyId)
@@ -135,6 +267,174 @@ public partial class MainWindow : Window
         }
 
         return IntPtr.Zero;
+    }
+
+    // ---------------------------------------------------------------------
+    // Aufnahmeoptionen und Einstellungen
+    // ---------------------------------------------------------------------
+
+    private void OnCaptureModeChecked(object sender, RoutedEventArgs e)
+    {
+        if (!_uiReady || _isSyncingControls)
+        {
+            return;
+        }
+
+        if (sender is RadioButton { Tag: string tag } &&
+            Enum.TryParse(tag, ignoreCase: true, out CaptureTarget mode) &&
+            Enum.IsDefined(mode))
+        {
+            if (mode == _captureMode)
+            {
+                return;
+            }
+
+            _captureMode = mode;
+            UpdateCaptureUi();
+            PersistSettingsOrWarn();
+        }
+    }
+
+    private void OnCaptureDelayChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_uiReady || _isSyncingControls)
+        {
+            return;
+        }
+
+        int index = CaptureDelayBox.SelectedIndex;
+        if (index < 0 || index >= AppSettings.AllowedCaptureDelays.Length)
+        {
+            return;
+        }
+
+        int delay = AppSettings.AllowedCaptureDelays[index];
+        if (delay == _captureDelaySeconds)
+        {
+            return;
+        }
+
+        _captureDelaySeconds = delay;
+        UpdateCaptureUi();
+        PersistSettingsOrWarn();
+    }
+
+    private void OnSettingsClick(object sender, RoutedEventArgs e)
+    {
+        if (_isCapturing || _isSaveDialogOpen || _isClosing)
+        {
+            return;
+        }
+
+        var dialog = new SettingsWindow(_hotkey) { Owner = this };
+        if (dialog.ShowDialog() != true || dialog.SelectedHotkey is not HotkeyGesture gesture)
+        {
+            return;
+        }
+
+        if (!TryChangeHotkey(gesture, out string? error))
+        {
+            SetStatus(error ?? "Der Hotkey konnte nicht geändert werden.", isWarning: true);
+            MessageBox.Show(
+                this,
+                $"{error}\n\nDer bisherige Hotkey {_hotkey.DisplayName} bleibt aktiv.",
+                "Hotkey nicht geändert",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+            return;
+        }
+
+        if (TryPersistSettings(out string? saveError))
+        {
+            SetStatus($"Hotkey auf {gesture.DisplayName} geändert.");
+        }
+        else
+        {
+            SetStatus(
+                $"Hotkey auf {gesture.DisplayName} geändert, aber die Einstellungen konnten nicht gespeichert werden: {saveError}",
+                isWarning: true);
+        }
+    }
+
+    /// <summary>Aktualisiert alle Texte und Tooltips, die von Hotkey, Modus und Verzögerung abhängen.</summary>
+    private void UpdateCaptureUi()
+    {
+        string modeName = _captureMode == CaptureTarget.Window ? "Fenster" : "Bereich";
+        string delaySuffix = _captureDelaySeconds > 0 ? $" nach {_captureDelaySeconds} s" : string.Empty;
+        string hotkey = _hotkey.DisplayName;
+
+        HotkeyHintText.Text = $"Hotkey: {hotkey}";
+        CaptureButton.ToolTip = $"{modeName} aufnehmen{delaySuffix} ({hotkey})";
+        EmptyCaptureButton.Content = $"{modeName} aufnehmen";
+        EmptyCaptureButton.ToolTip = $"{modeName} aufnehmen{delaySuffix} ({hotkey})";
+        EmptyCaptureHintText.Text = _captureDelaySeconds > 0
+            ? $"Globaler Hotkey: {hotkey} · {_captureDelaySeconds} s Verzögerung"
+            : $"Globaler Hotkey: {hotkey}";
+        CaptureRegionButton.ToolTip = $"Bereich mit der Maus aufziehen{delaySuffix} ({hotkey})";
+        CaptureWindowButton.ToolTip = $"Fenster unter dem Mauszeiger anklicken{delaySuffix} ({hotkey})";
+    }
+
+    private AppSettings CaptureSettingsSnapshot()
+    {
+        double width = _settings.WindowWidth;
+        double height = _settings.WindowHeight;
+        bool maximized = WindowState == WindowState.Maximized;
+
+        if (IsLoaded)
+        {
+            Rect bounds = WindowState == WindowState.Normal
+                ? new Rect(Left, Top, ActualWidth, ActualHeight)
+                : RestoreBounds;
+            if (bounds.Width >= MinWidth && bounds.Height >= MinHeight)
+            {
+                width = Math.Min(bounds.Width, AppSettings.MaxWindowExtent);
+                height = Math.Min(bounds.Height, AppSettings.MaxWindowExtent);
+            }
+        }
+
+        return _settings with
+        {
+            Hotkey = _hotkey,
+            CaptureTarget = _captureMode,
+            CaptureDelaySeconds = _captureDelaySeconds,
+            LastDirectory = _lastDirectory,
+            StyleColor = _currentColor,
+            StrokeThickness = _currentStrokeThickness,
+            FontSize = _currentFontSize,
+            WindowWidth = width,
+            WindowHeight = height,
+            WindowMaximized = maximized,
+        };
+    }
+
+    /// <summary>Schreibt den aktuellen Zustand in die Einstellungsdatei; ohne Store ein reiner No-op.</summary>
+    private bool TryPersistSettings(out string? error)
+    {
+        error = null;
+        AppSettings snapshot = CaptureSettingsSnapshot();
+        _settings = snapshot;
+
+        if (_settingsStore is null)
+        {
+            return true;
+        }
+
+        SettingsSaveResult result = _settingsStore.Save(snapshot);
+        if (!result.Success)
+        {
+            error = result.Error;
+            return false;
+        }
+
+        return true;
+    }
+
+    private void PersistSettingsOrWarn()
+    {
+        if (!TryPersistSettings(out string? error))
+        {
+            SetStatus($"Einstellungen konnten nicht gespeichert werden: {error}", isWarning: true);
+        }
     }
 
     // ---------------------------------------------------------------------
@@ -346,6 +646,7 @@ public partial class MainWindow : Window
             _lastDirectory = Path.GetDirectoryName(fileName) ?? _lastDirectory;
             SetDirty(false);
             SetStatus($"Als PNG gespeichert: {fileName}");
+            _ = TryPersistSettings(out _);
             return true;
         }
         catch (Exception ex)
@@ -752,9 +1053,9 @@ public partial class MainWindow : Window
         bool shift = modifiers.HasFlag(ModifierKeys.Shift);
 
         // Lokaler Fallback, falls der globale Hotkey nicht registriert werden konnte.
-        // Er funktioniert auch während einer Texteingabe; StartCaptureAsync übernimmt
-        // den eingegebenen Text, bevor es entscheidet, ob etwas verworfen wird.
-        if (ctrl && alt && key == Key.S)
+        // Er nutzt die aktuell konfigurierte Kombination und funktioniert auch während
+        // einer Texteingabe; StartCaptureAsync übernimmt den Text zuvor.
+        if (MatchesActiveHotkey(key, modifiers))
         {
             e.Handled = true;
             _ = StartCaptureAsync();
@@ -829,6 +1130,33 @@ public partial class MainWindow : Window
         }
     }
 
+    private bool MatchesActiveHotkey(Key key, ModifierKeys modifiers)
+    {
+        if (!_hotkey.IsValid || (modifiers & ModifierKeys.Windows) != 0)
+        {
+            return false;
+        }
+
+        HotkeyModifiers active = HotkeyModifiers.None;
+        if (modifiers.HasFlag(ModifierKeys.Control))
+        {
+            active |= HotkeyModifiers.Control;
+        }
+
+        if (modifiers.HasFlag(ModifierKeys.Alt))
+        {
+            active |= HotkeyModifiers.Alt;
+        }
+
+        if (modifiers.HasFlag(ModifierKeys.Shift))
+        {
+            active |= HotkeyModifiers.Shift;
+        }
+
+        return active == _hotkey.Modifiers &&
+               KeyInterop.VirtualKeyFromKey(key) == _hotkey.VirtualKey;
+    }
+
     private void OnWindowClosing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
         _editor.CommitPendingText();
@@ -850,6 +1178,10 @@ public partial class MainWindow : Window
             }
         }
 
+        // Fenstergröße, Stil und zuletzt verwendeter Ordner werden beim Beenden gesichert.
+        // Ein Schreibfehler darf das Schließen nicht blockieren; Änderungen an Hotkey und
+        // Aufnahmeoptionen melden Speicherfehler bereits sofort in der Statusleiste.
+        _ = TryPersistSettings(out _);
         _isClosing = true;
     }
 
@@ -932,6 +1264,8 @@ public partial class MainWindow : Window
         bool interactive = hasImage && !_isCapturing;
 
         CaptureButton.IsEnabled = !_isCapturing && !_isClosing;
+        CaptureOptionsPanel.IsEnabled = !_isCapturing && !_isSaveDialogOpen && !_isClosing;
+        SettingsButton.IsEnabled = !_isCapturing && !_isSaveDialogOpen && !_isClosing;
         SaveButton.IsEnabled = interactive;
         CopyButton.IsEnabled = interactive;
         UndoButton.IsEnabled = interactive && _document.CanUndo;
@@ -945,6 +1279,23 @@ public partial class MainWindow : Window
         ImageInfoText.Text = _screenshot is null
             ? "Kein Screenshot"
             : $"{_screenshot.PixelWidth} × {_screenshot.PixelHeight} px";
+    }
+
+    private static string? ExistingDirectoryOrNull(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return null;
+        }
+
+        try
+        {
+            return Directory.Exists(path) ? path : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return null;
+        }
     }
 
     private void SetStatus(string message, bool isWarning = false)

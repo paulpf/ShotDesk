@@ -28,7 +28,12 @@
                 BorderBrush="{StaticResource BorderBrush}"
                 BorderThickness="0,0,0,1"
                 Padding="18,11">
-            <DockPanel LastChildFill="True">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <DockPanel Grid.Row="0" LastChildFill="True" Margin="0,0,0,10">
                 <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,16,0">
                     <Border Width="36"
                             Height="36"
@@ -163,7 +168,82 @@
                             ToolTipService.ShowOnDisabled="True"
                             AutomationProperties.AutomationId="FitButton" />
                 </StackPanel>
-            </DockPanel>
+                </DockPanel>
+
+                <!-- Zweite Zeile: Aufnahmeoptionen und Einstellungen -->
+                <Border Grid.Row="1"
+                        BorderBrush="{StaticResource BorderBrush}"
+                        BorderThickness="0,1,0,0"
+                        Padding="0,10,0,0">
+                    <DockPanel LastChildFill="True">
+                        <Button x:Name="SettingsButton"
+                                DockPanel.Dock="Right"
+                                Style="{StaticResource ToolbarButton}"
+                                Content="Einstellungen"
+                                Height="32"
+                                Padding="12,0"
+                                FontSize="12"
+                                Click="OnSettingsClick"
+                                ToolTip="Hotkey ändern"
+                                ToolTipService.ShowOnDisabled="True"
+                                AutomationProperties.AutomationId="SettingsButton"
+                                Margin="12,0,0,0" />
+                        <StackPanel x:Name="CaptureOptionsPanel"
+                                    Orientation="Horizontal"
+                                    VerticalAlignment="Center">
+                            <TextBlock Text="AUFNAHME"
+                                       Style="{StaticResource PanelHeaderStyle}"
+                                       Margin="0,0,10,0"
+                                       VerticalAlignment="Center" />
+                            <RadioButton x:Name="CaptureRegionButton"
+                                         GroupName="CaptureMode"
+                                         Style="{StaticResource SegmentRadioStyle}"
+                                         Content="Bereich"
+                                         Tag="Region"
+                                         IsChecked="True"
+                                         Checked="OnCaptureModeChecked"
+                                         ToolTip="Bereich mit der Maus aufziehen"
+                                         AutomationProperties.Name="Aufnahmemodus Bereich" />
+                            <RadioButton x:Name="CaptureWindowButton"
+                                         GroupName="CaptureMode"
+                                         Style="{StaticResource SegmentRadioStyle}"
+                                         Content="Fenster"
+                                         Tag="Window"
+                                         Checked="OnCaptureModeChecked"
+                                         ToolTip="Fenster unter dem Mauszeiger anklicken"
+                                         AutomationProperties.Name="Aufnahmemodus Fenster" />
+
+                            <TextBlock Text="Verzögerung"
+                                       Foreground="{StaticResource TextSecondaryBrush}"
+                                       FontSize="12.5"
+                                       VerticalAlignment="Center"
+                                       Margin="16,0,8,0" />
+                            <ComboBox x:Name="CaptureDelayBox"
+                                      Style="{StaticResource DarkComboBox}"
+                                      Width="96"
+                                      Height="30"
+                                      MaxDropDownHeight="180"
+                                      SelectionChanged="OnCaptureDelayChanged"
+                                      ToolTip="Wartezeit vor der Aufnahme"
+                                      ToolTipService.ShowOnDisabled="True"
+                                      AutomationProperties.Name="Verzögerung vor der Aufnahme"
+                                      AutomationProperties.AutomationId="CaptureDelayBox" />
+
+                            <Border Width="1"
+                                    Height="16"
+                                    Background="{StaticResource BorderBrush}"
+                                    Margin="16,0,12,0"
+                                    VerticalAlignment="Center" />
+                            <TextBlock x:Name="HotkeyHintText"
+                                       Text="Hotkey: Strg+Alt+S"
+                                       Foreground="{StaticResource TextMutedBrush}"
+                                       FontSize="12"
+                                       VerticalAlignment="Center"
+                                       TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
+            </Grid>
         </Border>
 
         <!-- Arbeitsbereich: Werkzeugleiste links, Editor rechts -->
@@ -342,7 +422,8 @@
                                     HorizontalAlignment="Center"
                                     Click="OnCaptureClick"
                                     AutomationProperties.AutomationId="EmptyCaptureButton" />
-                            <TextBlock Text="Globaler Hotkey: Strg+Alt+S"
+                            <TextBlock x:Name="EmptyCaptureHintText"
+                                       Text="Globaler Hotkey: Strg+Alt+S"
                                        Foreground="{StaticResource TextMutedBrush}"
                                        FontSize="12"
                                        HorizontalAlignment="Center"

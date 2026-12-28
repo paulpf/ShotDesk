@@ -1,0 +1,145 @@
+<Window x:Class="ShotDesk.App.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="ShotDesk – Einstellungen"
+        Icon="Assets/app.ico"
+        Width="500"
+        SizeToContent="Height"
+        ResizeMode="NoResize"
+        ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner"
+        Background="{StaticResource BgPanelBrush}"
+        Foreground="{StaticResource TextPrimaryBrush}"
+        FontFamily="Segoe UI"
+        UseLayoutRounding="True"
+        TextOptions.TextFormattingMode="Display">
+    <Border Background="{StaticResource BgPanelBrush}" Padding="24,20,24,22">
+        <StackPanel>
+            <TextBlock Text="Einstellungen"
+                       FontSize="20"
+                       FontWeight="Bold"
+                       Foreground="{StaticResource TextPrimaryBrush}" />
+            <TextBlock Text="Lege fest, mit welcher Tastenkombination ShotDesk eine Aufnahme startet."
+                       Foreground="{StaticResource TextSecondaryBrush}"
+                       FontSize="13"
+                       TextWrapping="Wrap"
+                       Margin="0,5,0,0" />
+
+            <Border Background="{StaticResource BgDeepBrush}"
+                    BorderBrush="{StaticResource BorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="10"
+                    Padding="16,14,16,16"
+                    Margin="0,16,0,0">
+                <StackPanel>
+                    <TextBlock Text="MODIFIKATOREN" Style="{StaticResource PanelHeaderStyle}" />
+                    <StackPanel Orientation="Horizontal">
+                        <CheckBox x:Name="ControlCheckBox"
+                                  Content="Strg"
+                                  Style="{StaticResource DarkCheckBox}"
+                                  Margin="0,0,22,0"
+                                  Checked="OnHotkeyInputChanged"
+                                  Unchecked="OnHotkeyInputChanged"
+                                  AutomationProperties.AutomationId="HotkeyControlCheckBox" />
+                        <CheckBox x:Name="AltCheckBox"
+                                  Content="Alt"
+                                  Style="{StaticResource DarkCheckBox}"
+                                  Margin="0,0,22,0"
+                                  Checked="OnHotkeyInputChanged"
+                                  Unchecked="OnHotkeyInputChanged"
+                                  AutomationProperties.AutomationId="HotkeyAltCheckBox" />
+                        <CheckBox x:Name="ShiftCheckBox"
+                                  Content="Umschalt"
+                                  Style="{StaticResource DarkCheckBox}"
+                                  Checked="OnHotkeyInputChanged"
+                                  Unchecked="OnHotkeyInputChanged"
+                                  AutomationProperties.AutomationId="HotkeyShiftCheckBox" />
+                    </StackPanel>
+
+                    <TextBlock Text="TASTE"
+                               Style="{StaticResource PanelHeaderStyle}"
+                               Margin="0,16,0,7" />
+                    <ComboBox x:Name="KeyComboBox"
+                              Style="{StaticResource DarkComboBox}"
+                              Width="180"
+                              HorizontalAlignment="Left"
+                              DisplayMemberPath="DisplayName"
+                              SelectedValuePath="Key"
+                              SelectionChanged="OnKeySelectionChanged"
+                              AutomationProperties.Name="Hotkey-Taste"
+                              AutomationProperties.AutomationId="HotkeyKeyComboBox" />
+
+                    <Border Background="#0F1722"
+                            BorderBrush="{StaticResource BorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="12,9"
+                            Margin="0,16,0,0">
+                        <DockPanel LastChildFill="True">
+                            <TextBlock DockPanel.Dock="Left"
+                                       Text="Aktueller Hotkey:"
+                                       Foreground="{StaticResource TextSecondaryBrush}"
+                                       FontSize="13"
+                                       VerticalAlignment="Center" />
+                            <TextBlock x:Name="PreviewText"
+                                       Foreground="{StaticResource TextPrimaryBrush}"
+                                       FontSize="13.5"
+                                       FontWeight="SemiBold"
+                                       VerticalAlignment="Center"
+                                       Margin="8,0,0,0"
+                                       AutomationProperties.AutomationId="HotkeyPreviewText" />
+                        </DockPanel>
+                    </Border>
+
+                    <TextBlock x:Name="ValidationText"
+                               Foreground="#FBBF24"
+                               FontSize="12.5"
+                               TextWrapping="Wrap"
+                               Margin="0,10,0,0"
+                               Visibility="Collapsed"
+                               AutomationProperties.AutomationId="HotkeyValidationText" />
+                </StackPanel>
+            </Border>
+
+            <TextBlock Text="Der Hotkey gilt systemweit, solange ShotDesk läuft. Ist die Kombination bereits durch ein anderes Programm belegt, bleibt der bisherige Hotkey aktiv. Mindestens eine Modifikatortaste ist erforderlich."
+                       Foreground="{StaticResource TextMutedBrush}"
+                       FontSize="12"
+                       LineHeight="18"
+                       TextWrapping="Wrap"
+                       Margin="0,12,0,0" />
+
+            <Grid Margin="0,18,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <Button x:Name="ResetButton"
+                        Grid.Column="0"
+                        Style="{StaticResource ToolbarButton}"
+                        Content="Standard"
+                        Height="36"
+                        Click="OnResetClick"
+                        ToolTip="Strg+Alt+S als Hotkey eintragen"
+                        AutomationProperties.AutomationId="HotkeyResetButton" />
+                <Button x:Name="CancelButton"
+                        Grid.Column="2"
+                        Style="{StaticResource ToolbarButton}"
+                        Content="Abbrechen"
+                        Height="36"
+                        IsCancel="True"
+                        AutomationProperties.AutomationId="HotkeyCancelButton" />
+                <Button x:Name="ApplyButton"
+                        Grid.Column="3"
+                        Style="{StaticResource AccentButton}"
+                        Content="Übernehmen"
+                        Height="36"
+                        Margin="8,0,0,0"
+                        IsDefault="True"
+                        Click="OnApplyClick"
+                        AutomationProperties.AutomationId="HotkeyApplyButton" />
+            </Grid>
+        </StackPanel>
+    </Border>
+</Window>

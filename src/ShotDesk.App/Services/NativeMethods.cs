@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using ShotDesk.Core;
 
 namespace ShotDesk.App.Services;
 
@@ -28,6 +29,28 @@ internal static class NativeMethods
     public const uint SwpShowWindow = 0x0040;
 
     public static readonly IntPtr HwndTopmost = new(-1);
+
+    /// <summary>Übersetzt die plattformunabhängigen Hotkey-Modifikatoren in Win32-Flags.</summary>
+    public static uint ToWin32HotkeyModifiers(HotkeyModifiers modifiers)
+    {
+        uint result = 0;
+        if (modifiers.HasFlag(HotkeyModifiers.Alt))
+        {
+            result |= ModAlt;
+        }
+
+        if (modifiers.HasFlag(HotkeyModifiers.Control))
+        {
+            result |= ModControl;
+        }
+
+        if (modifiers.HasFlag(HotkeyModifiers.Shift))
+        {
+            result |= ModShift;
+        }
+
+        return result;
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     public struct Rect

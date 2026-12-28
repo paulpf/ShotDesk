@@ -41,13 +41,22 @@ internal static class Program
             ("GeometryUtil: Winkel- und Quadratrastung", _ => CoreTests.GeometryUtil_ConstrainsAnglesAndSquares()),
             ("PixelRect: Auswahlrundung und Clipping", _ => CoreTests.PixelRect_RoundsAndClipsSelection()),
             ("AnnotationDocument: Add/Undo/Redo/Replace/Remove/Limit", _ => CoreTests.AnnotationDocument_SupportsUndoRedoAndHistoryLimit()),
+            ("Hotkey: Modifikatoren, Tasten und Anzeige", _ => SettingsTests.HotkeyGesture_ValidatesAndFormats()),
+            ("AppSettings: Normalisierung ungültiger Werte", _ => SettingsTests.AppSettings_NormalizesInvalidValues()),
+            ("SettingsStore: JSON-Roundtrip und beschädigte Dateien", SettingsTests.SettingsStore_RoundTripsAndHandlesBrokenFiles),
             ("Rendering: Komposition aller Annotationen", IntegrationTests.Renderer_ComposesAllAnnotationsPixelAccurately),
             ("BitmapOperations: Zuschneiden und atomares PNG", IntegrationTests.BitmapOperations_CropsAndSavesAtomicPng),
             ("ScreenCapturer: echte Desktopaufnahme", IntegrationTests.ScreenCapturer_CapturesRealDesktop),
             ("ScreenCapturer: leere Region wird abgelehnt", _ => IntegrationTests.ScreenCapturer_RejectsEmptyRegion()),
             ("ScreenCapturer: GDI-Aufnahme wird deckend normalisiert", _ => IntegrationTests.ScreenCapturer_NormalizesGdiCaptureToOpaquePbgra32()),
             ("ClipboardService: Bild in Zwischenablage", IntegrationTests.ClipboardService_CopiesComposedImage),
+            // Die Hauptfenster-Tests laufen bewusst vor dem Einstellungsdialog: Der erste
+            // Hauptfenster-Start registriert den globalen Hotkey, bevor der Dispatcher
+            // der Testanwendung erstmals leerlaufen kann. Der Dialogtest benötigt keine
+            // Hotkey-Registrierung.
             ("Oberfläche: Hauptfenster-Workflow (Laden, Stil, Text, Undo, Kopieren, Speichern)", UiTests.MainWindow_FullEditorWorkflow),
+            ("Oberfläche: Einstellungen anwenden, Hotkey wechseln und speichern", UiTests.MainWindow_AppliesAndPersistsSettings),
+            ("Oberfläche: Einstellungsdialog validiert Hotkey-Eingaben", _ => UiTests.SettingsWindow_ValidatesHotkeyInput()),
         };
 
         int passed = 0;
