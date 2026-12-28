@@ -1,0 +1,393 @@
+<Window x:Class="ShotDesk.App.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="ShotDesk – Screenshot-Editor"
+        Icon="Assets/app.ico"
+        Width="1240"
+        Height="800"
+        MinWidth="1040"
+        MinHeight="660"
+        WindowStartupLocation="CenterScreen"
+        Background="{StaticResource BgDeepBrush}"
+        Foreground="{StaticResource TextPrimaryBrush}"
+        FontFamily="Segoe UI"
+        UseLayoutRounding="True"
+        TextOptions.TextFormattingMode="Display"
+        PreviewKeyDown="OnWindowPreviewKeyDown"
+        Closing="OnWindowClosing">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="32" />
+        </Grid.RowDefinitions>
+
+        <!-- Kopf- und Werkzeugleiste -->
+        <Border Grid.Row="0"
+                Background="{StaticResource BgPanelBrush}"
+                BorderBrush="{StaticResource BorderBrush}"
+                BorderThickness="0,0,0,1"
+                Padding="18,11">
+            <DockPanel LastChildFill="True">
+                <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,16,0">
+                    <Border Width="36"
+                            Height="36"
+                            CornerRadius="10"
+                            Background="#16304D"
+                            BorderBrush="#2C639D"
+                            BorderThickness="1"
+                            Margin="0,0,10,0">
+                        <Viewbox Width="24" Height="24" Stretch="Uniform">
+                            <Canvas Width="48" Height="48">
+                                <Path Stroke="#7DD3FC"
+                                      StrokeThickness="4"
+                                      StrokeStartLineCap="Round"
+                                      StrokeEndLineCap="Round"
+                                      StrokeLineJoin="Round"
+                                      Data="M 8,18 L 8,8 L 18,8 M 30,8 L 40,8 L 40,18 M 40,30 L 40,40 L 30,40 M 18,40 L 8,40 L 8,30" />
+                                <Ellipse Width="10" Height="10" Fill="#FDE047" Canvas.Left="19" Canvas.Top="19" />
+                            </Canvas>
+                        </Viewbox>
+                    </Border>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="ShotDesk" FontSize="16" FontWeight="Bold" Foreground="{StaticResource TextPrimaryBrush}" />
+                        <TextBlock Text="Screenshot-Editor · v0.1" FontSize="10.5" Foreground="{StaticResource TextMutedBrush}" Margin="0,1,0,0" />
+                    </StackPanel>
+                </StackPanel>
+
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0">
+                    <TextBlock x:Name="DirtyIndicator"
+                               Text="● Ungespeichert"
+                               Foreground="#FBBF24"
+                               FontSize="12"
+                               FontWeight="SemiBold"
+                               VerticalAlignment="Center"
+                               Visibility="Collapsed" />
+                </StackPanel>
+
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="CaptureButton"
+                            Style="{StaticResource AccentButton}"
+                            Content="Aufnehmen"
+                            Click="OnCaptureClick"
+                            ToolTip="Bildschirmbereich aufnehmen (Strg+Alt+S)"
+                            ToolTipService.ShowOnDisabled="True"
+                            AutomationProperties.AutomationId="CaptureButton"
+                            Margin="0,0,8,0" />
+                    <Button x:Name="SaveButton"
+                            Style="{StaticResource ToolbarButton}"
+                            Content="Speichern"
+                            Click="OnSaveClick"
+                            ToolTip="Als PNG speichern (Strg+S)"
+                            ToolTipService.ShowOnDisabled="True"
+                            AutomationProperties.AutomationId="SaveButton"
+                            Margin="0,0,6,0" />
+                    <Button x:Name="CopyButton"
+                            Style="{StaticResource ToolbarButton}"
+                            Content="Kopieren"
+                            Click="OnCopyClick"
+                            ToolTip="In die Zwischenablage kopieren (Strg+C)"
+                            ToolTipService.ShowOnDisabled="True"
+                            AutomationProperties.AutomationId="CopyButton"
+                            Margin="0,0,10,0" />
+
+                    <Border Width="1" Height="24" Background="{StaticResource BorderBrush}" Margin="0,0,10,0" VerticalAlignment="Center" />
+
+                    <Button x:Name="UndoButton"
+                            Style="{StaticResource ToolbarButton}"
+                            Content="↶"
+                            Width="38"
+                            Padding="0"
+                            FontSize="16"
+                            Click="OnUndoClick"
+                            ToolTip="Rückgängig (Strg+Z)"
+                            ToolTipService.ShowOnDisabled="True"
+                            AutomationProperties.Name="Rückgängig"
+                            Margin="0,0,4,0" />
+                    <Button x:Name="RedoButton"
+                            Style="{StaticResource ToolbarButton}"
+                            Content="↷"
+                            Width="38"
+                            Padding="0"
+                            FontSize="16"
+                            Click="OnRedoClick"
+                            ToolTip="Wiederholen (Strg+Y)"
+                            ToolTipService.ShowOnDisabled="True"
+                            AutomationProperties.Name="Wiederholen"
+                            Margin="0,0,10,0" />
+
+                    <Border Width="1" Height="24" Background="{StaticResource BorderBrush}" Margin="0,0,10,0" VerticalAlignment="Center" />
+
+                    <Button x:Name="ZoomOutButton"
+                            Style="{StaticResource ToolbarButton}"
+                            Content="−"
+                            Width="36"
+                            Padding="0"
+                            FontSize="16"
+                            Click="OnZoomOutClick"
+                            ToolTip="Verkleinern (Strg+−)"
+                            ToolTipService.ShowOnDisabled="True"
+                            AutomationProperties.Name="Verkleinern"
+                            Margin="0,0,4,0" />
+                    <Border Background="#0F1722"
+                            BorderBrush="{StaticResource BorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Height="38"
+                            Width="64"
+                            Margin="0,0,4,0">
+                        <TextBlock x:Name="ZoomLabel"
+                                   Text="100 %"
+                                   FontSize="12.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="{StaticResource TextPrimaryBrush}"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center" />
+                    </Border>
+                    <Button x:Name="ZoomInButton"
+                            Style="{StaticResource ToolbarButton}"
+                            Content="+"
+                            Width="36"
+                            Padding="0"
+                            FontSize="16"
+                            Click="OnZoomInClick"
+                            ToolTip="Vergrößern (Strg++)"
+                            ToolTipService.ShowOnDisabled="True"
+                            AutomationProperties.Name="Vergrößern"
+                            Margin="0,0,4,0" />
+                    <Button x:Name="FitButton"
+                            Style="{StaticResource ToolbarButton}"
+                            Content="Einpassen"
+                            Click="OnFitClick"
+                            ToolTip="Bild in das Fenster einpassen (Strg+0); 100 % mit Strg+1"
+                            ToolTipService.ShowOnDisabled="True"
+                            AutomationProperties.AutomationId="FitButton" />
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <!-- Arbeitsbereich: Werkzeugleiste links, Editor rechts -->
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="160" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <Border Grid.Column="0"
+                    Background="{StaticResource BgPanelBrush}"
+                    BorderBrush="{StaticResource BorderBrush}"
+                    BorderThickness="0,0,1,0"
+                    Padding="12,16,12,12">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel x:Name="ToolPanel" IsEnabled="False">
+                        <TextBlock Text="WERKZEUG" Style="{StaticResource PanelHeaderStyle}" />
+                        <RadioButton x:Name="SelectToolButton"
+                                     GroupName="Tools"
+                                     Style="{StaticResource ToolRadioStyle}"
+                                     Content="Auswahl"
+                                     Tag="Select"
+                                     IsChecked="True"
+                                     Checked="OnToolChecked"
+                                     ToolTip="Annotationen auswählen und verschieben (Entf löscht)" />
+                        <RadioButton x:Name="ArrowToolButton"
+                                     GroupName="Tools"
+                                     Style="{StaticResource ToolRadioStyle}"
+                                     Content="Pfeil"
+                                     Tag="Arrow"
+                                     Checked="OnToolChecked"
+                                     ToolTip="Pfeil ziehen; Umschalt rastet auf 45°-Schritte" />
+                        <RadioButton x:Name="RectangleToolButton"
+                                     GroupName="Tools"
+                                     Style="{StaticResource ToolRadioStyle}"
+                                     Content="Rechteck"
+                                     Tag="Rectangle"
+                                     Checked="OnToolChecked"
+                                     ToolTip="Rechteck ziehen; Umschalt erzwingt ein Quadrat" />
+                        <RadioButton x:Name="TextToolButton"
+                                     GroupName="Tools"
+                                     Style="{StaticResource ToolRadioStyle}"
+                                     Content="Text"
+                                     Tag="Text"
+                                     Checked="OnToolChecked"
+                                     ToolTip="Auf die Zeichenfläche klicken und tippen. Enter übernimmt, Umschalt+Enter erzeugt einen Zeilenumbruch, Esc verwirft." />
+
+                        <Border Height="1" Background="{StaticResource BorderBrush}" Margin="0,9,0,13" />
+
+                        <TextBlock Text="FARBE" Style="{StaticResource PanelHeaderStyle}" />
+                        <WrapPanel Margin="0,0,0,7">
+                            <RadioButton GroupName="Colors" Style="{StaticResource SwatchStyle}" Background="#E53935" Tag="#FFE53935" IsChecked="True" Checked="OnColorChecked" ToolTip="Rot" AutomationProperties.Name="Farbe Rot" />
+                            <RadioButton GroupName="Colors" Style="{StaticResource SwatchStyle}" Background="#FB8C00" Tag="#FFFB8C00" Checked="OnColorChecked" ToolTip="Orange" AutomationProperties.Name="Farbe Orange" />
+                            <RadioButton GroupName="Colors" Style="{StaticResource SwatchStyle}" Background="#FDD835" Tag="#FFFDD835" Checked="OnColorChecked" ToolTip="Gelb" AutomationProperties.Name="Farbe Gelb" />
+                            <RadioButton GroupName="Colors" Style="{StaticResource SwatchStyle}" Background="#43A047" Tag="#FF43A047" Checked="OnColorChecked" ToolTip="Grün" AutomationProperties.Name="Farbe Grün" />
+                            <RadioButton GroupName="Colors" Style="{StaticResource SwatchStyle}" Background="#1E88E5" Tag="#FF1E88E5" Checked="OnColorChecked" ToolTip="Blau" AutomationProperties.Name="Farbe Blau" />
+                            <RadioButton GroupName="Colors" Style="{StaticResource SwatchStyle}" Background="#8E24AA" Tag="#FF8E24AA" Checked="OnColorChecked" ToolTip="Violett" AutomationProperties.Name="Farbe Violett" />
+                            <RadioButton GroupName="Colors" Style="{StaticResource SwatchStyle}" Background="#111827" Tag="#FF111827" Checked="OnColorChecked" ToolTip="Schwarz" AutomationProperties.Name="Farbe Schwarz" />
+                            <RadioButton GroupName="Colors" Style="{StaticResource SwatchStyle}" Background="#FFFFFF" Tag="#FFFFFFFF" Checked="OnColorChecked" ToolTip="Weiß" AutomationProperties.Name="Farbe Weiß" />
+                        </WrapPanel>
+
+                        <Border Height="1" Background="{StaticResource BorderBrush}" Margin="0,5,0,13" />
+
+                        <TextBlock Text="LINIE (PX)" Style="{StaticResource PanelHeaderStyle}" />
+                        <WrapPanel Margin="0,0,0,7">
+                            <RadioButton GroupName="Thickness" Style="{StaticResource OptionPillStyle}" Content="2" Tag="2" Checked="OnThicknessChecked" ToolTip="Linienstärke 2 Pixel" AutomationProperties.Name="Linienstärke 2" />
+                            <RadioButton GroupName="Thickness" Style="{StaticResource OptionPillStyle}" Content="3" Tag="3" Checked="OnThicknessChecked" ToolTip="Linienstärke 3 Pixel" AutomationProperties.Name="Linienstärke 3" />
+                            <RadioButton GroupName="Thickness" Style="{StaticResource OptionPillStyle}" Content="4" Tag="4" IsChecked="True" Checked="OnThicknessChecked" ToolTip="Linienstärke 4 Pixel" AutomationProperties.Name="Linienstärke 4" />
+                            <RadioButton GroupName="Thickness" Style="{StaticResource OptionPillStyle}" Content="6" Tag="6" Checked="OnThicknessChecked" ToolTip="Linienstärke 6 Pixel" AutomationProperties.Name="Linienstärke 6" />
+                            <RadioButton GroupName="Thickness" Style="{StaticResource OptionPillStyle}" Content="8" Tag="8" Checked="OnThicknessChecked" ToolTip="Linienstärke 8 Pixel" AutomationProperties.Name="Linienstärke 8" />
+                        </WrapPanel>
+
+                        <Border Height="1" Background="{StaticResource BorderBrush}" Margin="0,5,0,13" />
+
+                        <TextBlock Text="SCHRIFT (PX)" Style="{StaticResource PanelHeaderStyle}" />
+                        <WrapPanel Margin="0,0,0,7">
+                            <RadioButton GroupName="FontSize" Style="{StaticResource OptionPillStyle}" Content="16" Tag="16" Checked="OnFontSizeChecked" ToolTip="Schriftgröße 16 Pixel" AutomationProperties.Name="Schriftgröße 16" />
+                            <RadioButton GroupName="FontSize" Style="{StaticResource OptionPillStyle}" Content="20" Tag="20" Checked="OnFontSizeChecked" ToolTip="Schriftgröße 20 Pixel" AutomationProperties.Name="Schriftgröße 20" />
+                            <RadioButton GroupName="FontSize" Style="{StaticResource OptionPillStyle}" Content="24" Tag="24" IsChecked="True" Checked="OnFontSizeChecked" ToolTip="Schriftgröße 24 Pixel" AutomationProperties.Name="Schriftgröße 24" />
+                            <RadioButton GroupName="FontSize" Style="{StaticResource OptionPillStyle}" Content="32" Tag="32" Checked="OnFontSizeChecked" ToolTip="Schriftgröße 32 Pixel" AutomationProperties.Name="Schriftgröße 32" />
+                            <RadioButton GroupName="FontSize" Style="{StaticResource OptionPillStyle}" Content="40" Tag="40" Checked="OnFontSizeChecked" ToolTip="Schriftgröße 40 Pixel" AutomationProperties.Name="Schriftgröße 40" />
+                            <RadioButton GroupName="FontSize" Style="{StaticResource OptionPillStyle}" Content="48" Tag="48" Checked="OnFontSizeChecked" ToolTip="Schriftgröße 48 Pixel" AutomationProperties.Name="Schriftgröße 48" />
+                        </WrapPanel>
+
+                        <Border Height="1" Background="{StaticResource BorderBrush}" Margin="0,5,0,13" />
+
+                        <Button x:Name="DeleteButton"
+                                Style="{StaticResource ToolbarButton}"
+                                Content="Auswahl löschen"
+                                Height="34"
+                                FontSize="12"
+                                Padding="8,0"
+                                HorizontalAlignment="Stretch"
+                                Click="OnDeleteClick"
+                                ToolTip="Ausgewählte Annotation löschen (Entf)"
+                                ToolTipService.ShowOnDisabled="True"
+                                AutomationProperties.AutomationId="DeleteButton" />
+
+                        <TextBlock Text="Tipp: Umschalt beim Ziehen rastet Pfeile auf 45° und Rechtecke auf Quadrate."
+                                   TextWrapping="Wrap"
+                                   Foreground="{StaticResource TextMutedBrush}"
+                                   FontSize="11"
+                                   LineHeight="16"
+                                   Margin="0,12,0,0" />
+                    </StackPanel>
+                </ScrollViewer>
+            </Border>
+
+            <Grid Grid.Column="1" Background="{StaticResource BgDeepBrush}">
+                <ScrollViewer x:Name="EditorScroll"
+                              HorizontalScrollBarVisibility="Auto"
+                              VerticalScrollBarVisibility="Auto"
+                              Background="Transparent"
+                              Focusable="False"
+                              PreviewMouseWheel="OnEditorPreviewMouseWheel">
+                    <Border x:Name="EditorHost"
+                            Margin="32"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            Background="#0A0F15"
+                            BorderBrush="{StaticResource BorderStrongBrush}"
+                            BorderThickness="1"
+                            Visibility="Collapsed"
+                            SnapsToDevicePixels="True" />
+                </ScrollViewer>
+
+                <Grid x:Name="EmptyState" Background="{StaticResource BgDeepBrush}">
+                    <Border HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            MaxWidth="580"
+                            Background="{StaticResource BgPanelBrush}"
+                            BorderBrush="{StaticResource BorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="18"
+                            Padding="42,36">
+                        <StackPanel HorizontalAlignment="Center">
+                            <Border Width="78"
+                                    Height="78"
+                                    CornerRadius="21"
+                                    Background="#14263D"
+                                    BorderBrush="#2A5B8F"
+                                    BorderThickness="1"
+                                    HorizontalAlignment="Center"
+                                    Margin="0,0,0,20">
+                                <Viewbox Width="46" Height="46" Stretch="Uniform">
+                                    <Canvas Width="48" Height="48">
+                                        <Path Stroke="#7DD3FC"
+                                              StrokeThickness="3.5"
+                                              StrokeStartLineCap="Round"
+                                              StrokeEndLineCap="Round"
+                                              StrokeLineJoin="Round"
+                                              Data="M 8,18 L 8,8 L 18,8 M 30,8 L 40,8 L 40,18 M 40,30 L 40,40 L 30,40 M 18,40 L 8,40 L 8,30" />
+                                        <Ellipse Width="10" Height="10" Fill="#FDE047" Canvas.Left="19" Canvas.Top="19" />
+                                    </Canvas>
+                                </Viewbox>
+                            </Border>
+                            <TextBlock Text="Noch kein Screenshot"
+                                       FontSize="24"
+                                       FontWeight="Bold"
+                                       Foreground="{StaticResource TextPrimaryBrush}"
+                                       HorizontalAlignment="Center"
+                                       Margin="0,0,0,10" />
+                            <TextBlock Text="Nimm einen Bildschirmbereich auf, markiere Details mit Pfeilen, Rechtecken und Text und speichere das Ergebnis als PNG oder kopiere es in die Zwischenablage."
+                                       Foreground="{StaticResource TextSecondaryBrush}"
+                                       FontSize="14"
+                                       TextWrapping="Wrap"
+                                       TextAlignment="Center"
+                                       LineHeight="22"
+                                       Margin="0,0,0,24" />
+                            <Button x:Name="EmptyCaptureButton"
+                                    Style="{StaticResource AccentButton}"
+                                    Content="Bereich aufnehmen"
+                                    Height="44"
+                                    Padding="24,0"
+                                    FontSize="14"
+                                    HorizontalAlignment="Center"
+                                    Click="OnCaptureClick"
+                                    AutomationProperties.AutomationId="EmptyCaptureButton" />
+                            <TextBlock Text="Globaler Hotkey: Strg+Alt+S"
+                                       Foreground="{StaticResource TextMutedBrush}"
+                                       FontSize="12"
+                                       HorizontalAlignment="Center"
+                                       Margin="0,16,0,0" />
+                        </StackPanel>
+                    </Border>
+                </Grid>
+            </Grid>
+        </Grid>
+
+        <!-- Statusleiste -->
+        <Border Grid.Row="2"
+                Background="{StaticResource BgPanelBrush}"
+                BorderBrush="{StaticResource BorderBrush}"
+                BorderThickness="0,1,0,0"
+                Padding="16,0">
+            <DockPanel VerticalAlignment="Center">
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock x:Name="ImageInfoText"
+                               Text="Kein Screenshot"
+                               Foreground="{StaticResource TextMutedBrush}"
+                               FontSize="12"
+                               VerticalAlignment="Center" />
+                    <Border Width="1" Height="14" Background="{StaticResource BorderBrush}" Margin="12,0" />
+                    <TextBlock x:Name="StatusZoomText"
+                               Text="Zoom 100 %"
+                               Foreground="{StaticResource TextMutedBrush}"
+                               FontSize="12"
+                               VerticalAlignment="Center" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Ellipse x:Name="StatusDot"
+                             Width="7"
+                             Height="7"
+                             Fill="#34D399"
+                             Margin="0,0,8,0"
+                             VerticalAlignment="Center" />
+                    <TextBlock x:Name="StatusText"
+                               Text="Bereit."
+                               Foreground="{StaticResource TextSecondaryBrush}"
+                               FontSize="12"
+                               VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+            </DockPanel>
+        </Border>
+    </Grid>
+</Window>

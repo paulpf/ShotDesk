@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>ShotDesk.Verification</RootNamespace>
+    <AssemblyName>ShotDesk.Verification</AssemblyName>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\ShotDesk.Core\ShotDesk.Core.csproj" />
+    <ProjectReference Include="..\..\src\ShotDesk.App\ShotDesk.App.csproj" />
+  </ItemGroup>
+
+</Project>

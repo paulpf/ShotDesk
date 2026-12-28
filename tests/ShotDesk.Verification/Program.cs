@@ -1,0 +1,106 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Text;
+
+namespace ShotDesk.Verification;
+
+/// <summary>
+/// Abhängigkeitsfreier Testläufer. Exitcode 0 bedeutet: alle Tests wurden tatsächlich
+/// ausgeführt und bestanden. Jeder Test wird einzeln protokolliert.
+/// </summary>
+internal static class Program
+{
+    [STAThread]
+    private static int Main(string[] args)
+    {
+        Console.OutputEncoding = Encoding.UTF8;
+
+        // RenderTargetBitmap soll auch in Remotedesktop-/VM-Sitzungen ohne leistungsfähige
+        // GPU zuverlässig und reproduzierbar rendern.
+        System.Windows.Media.RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
+
+        string outputDirectory = ParseOutputDirectory(args);
+        Directory.CreateDirectory(outputDirectory);
+
+        Console.WriteLine("ShotDesk – Verifikation v0.1");
+        Console.WriteLine($"Betriebssystem : {Environment.OSVersion.VersionString}");
+        Console.WriteLine($"Runtime        : {System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription}");
+        Console.WriteLine($"Architektur    : {System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture}");
+        Console.WriteLine($"Interaktiv     : {Environment.UserInteractive}");
+        bool sessionDisconnected = DesktopSession.IsCurrentSessionDisconnected(out string sessionState);
+        Console.WriteLine($"Sitzung        : {sessionState}{(sessionDisconnected ? " (kein aktiver Eingabe-Desktop)" : string.Empty)}");
+        Console.WriteLine($"Ausgabeordner  : {outputDirectory}");
+        Console.WriteLine();
+
+        var tests = new (string Name, Action<string> Run)[]
+        {
+            ("RectD: Normalisierung, Union und Schnitt", _ => CoreTests.RectD_NormalizesClipsAndCombines()),
+            ("ArgbColor: Hex-Formate und Ungültiges", _ => CoreTests.ArgbColor_ParsesAllHexFormats()),
+            ("ArrowGeometry: Spitze, Grenzen, Abstand", _ => CoreTests.ArrowGeometry_ComputesHeadBoundsAndDistance()),
+            ("GeometryUtil: Winkel- und Quadratrastung", _ => CoreTests.GeometryUtil_ConstrainsAnglesAndSquares()),
+            ("PixelRect: Auswahlrundung und Clipping", _ => CoreTests.PixelRect_RoundsAndClipsSelection()),
+            ("AnnotationDocument: Add/Undo/Redo/Replace/Remove/Limit", _ => CoreTests.AnnotationDocument_SupportsUndoRedoAndHistoryLimit()),
+            ("Rendering: Komposition aller Annotationen", IntegrationTests.Renderer_ComposesAllAnnotationsPixelAccurately),
+            ("BitmapOperations: Zuschneiden und atomares PNG", IntegrationTests.BitmapOperations_CropsAndSavesAtomicPng),
+            ("ScreenCapturer: echte Desktopaufnahme", IntegrationTests.ScreenCapturer_CapturesRealDesktop),
+            ("ScreenCapturer: leere Region wird abgelehnt", _ => IntegrationTests.ScreenCapturer_RejectsEmptyRegion()),
+            ("ScreenCapturer: GDI-Aufnahme wird deckend normalisiert", _ => IntegrationTests.ScreenCapturer_NormalizesGdiCaptureToOpaquePbgra32()),
+            ("ClipboardService: Bild in Zwischenablage", IntegrationTests.ClipboardService_CopiesComposedImage),
+            ("Oberfläche: Hauptfenster-Workflow (Laden, Stil, Text, Undo, Kopieren, Speichern)", UiTests.MainWindow_FullEditorWorkflow),
+        };
+
+        int passed = 0;
+        int failed = 0;
+        int skipped = 0;
+
+        foreach ((string name, Action<string> run) in tests)
+        {
+            var stopwatch = Stopwatch.StartNew();
+            try
+            {
+                run(outputDirectory);
+                stopwatch.Stop();
+                passed++;
+                Console.WriteLine($"[BESTANDEN]    {name} ({stopwatch.ElapsedMilliseconds} ms)");
+            }
+            catch (SkipException ex)
+            {
+                stopwatch.Stop();
+                skipped++;
+                Console.WriteLine($"[ÜBERSPRUNGEN] {name}");
+                Console.WriteLine($"               {ex.Message}");
+            }
+            catch (Exception ex)
+            {
+                stopwatch.Stop();
+                failed++;
+                Console.WriteLine($"[FEHLER]       {name} ({stopwatch.ElapsedMilliseconds} ms)");
+                Console.WriteLine($"               {ex.GetType().Name}: {ex.Message}");
+                if (ex is not VerificationException)
+                {
+                    Console.WriteLine(ex.StackTrace);
+                }
+            }
+        }
+
+        Console.WriteLine();
+        Console.WriteLine($"Ergebnis: {passed} bestanden, {failed} fehlgeschlagen, {skipped} übersprungen, {tests.Length} insgesamt.");
+        return failed == 0 ? 0 : 1;
+    }
+
+    private static string ParseOutputDirectory(string[] args)
+    {
+        for (int i = 0; i < args.Length - 1; i++)
+        {
+            if (string.Equals(args[i], "--output", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(args[i], "-o", StringComparison.OrdinalIgnoreCase))
+            {
+                return Path.GetFullPath(args[i + 1]);
+            }
+        }
+
+        string stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
+        return Path.Combine(Path.GetTempPath(), "ShotDesk.Verification", stamp);
+    }
+}

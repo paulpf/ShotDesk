@@ -1,0 +1,17 @@
+<Window x:Class="ShotDesk.App.Capture.CaptureOverlayWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:capture="clr-namespace:ShotDesk.App.Capture"
+        Title="Bereich auswählen"
+        WindowStyle="None"
+        ResizeMode="NoResize"
+        ShowInTaskbar="False"
+        Topmost="True"
+        ShowActivated="True"
+        Background="Black"
+        WindowStartupLocation="Manual"
+        Cursor="Cross"
+        UseLayoutRounding="False"
+        PreviewKeyDown="OnWindowPreviewKeyDown">
+    <capture:CaptureOverlayView x:Name="OverlayView" />
+</Window>

@@ -1,0 +1,18 @@
+# Build- und Werkzeugausgaben
+bin/
+obj/
+artifacts/
+*.user
+*.suo
+.vs/
+.vscode/
+
+# Tests und temporäre Dateien
+TestResults/
+*.tmp
+*.log
+
+# Betriebssystem
+Thumbs.db
+desktop.ini
+.DS_Store
