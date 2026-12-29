@@ -20,7 +20,7 @@
     Build-Konfiguration (Standard: Release).
 
 .PARAMETER Version
-    Produktversion für Publish und Installer (Standard: 0.2.0).
+    Produktversion für Publish und Installer (Standard: 0.3.0).
 
 .PARAMETER SkipTests
     Überspringt die Verifikationssuite (nicht empfohlen).
@@ -43,7 +43,7 @@ param(
     [string]$Configuration = 'Release',
 
     [ValidatePattern('^\d+\.\d+\.\d+([.-][0-9A-Za-z.-]+)?$')]
-    [string]$Version = '0.2.0',
+    [string]$Version = '0.3.0',
 
     [switch]$SkipTests,
 
@@ -130,7 +130,7 @@ Write-Note ".NET SDK: $sdkVersion"
 Write-Note "Konfiguration: $Configuration, Version: $Version"
 
 if ($sdkVersion -notmatch '^10\.') {
-    throw "Für ShotDesk 0.2 wird das .NET 10 SDK benötigt (gefunden: $sdkVersion)."
+    throw "Für ShotDesk wird das .NET 10 SDK benötigt (gefunden: $sdkVersion)."
 }
 
 if (-not (Test-Path -LiteralPath $solution)) {
