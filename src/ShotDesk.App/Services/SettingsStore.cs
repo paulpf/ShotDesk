@@ -171,11 +171,11 @@ public sealed class SettingsStore
 
         var hotkey = new HotkeyGesture(modifiers, key);
 
-        CaptureTarget CaptureTarget = CaptureTarget.Region;
-        if (Enum.TryParse(dto.CaptureTarget, ignoreCase: true, out CaptureTarget parsedMode) &&
-            Enum.IsDefined(parsedMode))
+        CaptureTarget captureTarget = ShotDesk.Core.CaptureTarget.Region;
+        if (Enum.TryParse(dto.CaptureTarget, ignoreCase: true, out CaptureTarget parsedTarget) &&
+            Enum.IsDefined(parsedTarget))
         {
-            CaptureTarget = parsedMode;
+            captureTarget = parsedTarget;
         }
 
         ArgbColor color = AppSettings.DefaultStyleColor;
@@ -189,7 +189,7 @@ public sealed class SettingsStore
         {
             SchemaVersion = dto.SchemaVersion ?? AppSettings.CurrentSchemaVersion,
             Hotkey = hotkey,
-            CaptureTarget = CaptureTarget,
+            CaptureTarget = captureTarget,
             CaptureDelaySeconds = dto.CaptureDelaySeconds ?? 0,
             LastDirectory = dto.LastDirectory,
             StyleColor = color,

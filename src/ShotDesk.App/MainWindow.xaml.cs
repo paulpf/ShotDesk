@@ -686,8 +686,21 @@ public partial class MainWindow : Window
             _currentFilePath = fileName;
             _lastDirectory = Path.GetDirectoryName(fileName) ?? _lastDirectory;
             SetDirty(false);
-            SetStatus($"Als PNG gespeichert: {fileName}");
-            _ = TryPersistSettings(out _);
+
+            // Der zuletzt verwendete Ordner wird direkt nach dem Speichern gesichert.
+            // Ein Schreibfehler der Einstellungsdatei darf den erfolgreichen Export nicht
+            // verschleiern, wird aber sichtbar in der Statusleiste gemeldet.
+            if (TryPersistSettings(out string? settingsError))
+            {
+                SetStatus($"Als PNG gespeichert: {fileName}");
+            }
+            else
+            {
+                SetStatus(
+                    $"Als PNG gespeichert: {fileName} (Einstellungen konnten nicht gespeichert werden: {settingsError})",
+                    isWarning: true);
+            }
+
             return true;
         }
         catch (Exception ex)
