@@ -54,6 +54,7 @@ public partial class MainWindow : Window
     private HotkeyGesture _hotkey;
     private CaptureTarget _captureMode;
     private int _captureDelaySeconds;
+    private bool _includeCursor;
 
     private ArgbColor _currentColor;
     private double _currentStrokeThickness;
@@ -78,6 +79,7 @@ public partial class MainWindow : Window
         _hotkey = _settings.Hotkey;
         _captureMode = _settings.CaptureTarget;
         _captureDelaySeconds = _settings.CaptureDelaySeconds;
+        _includeCursor = _settings.IncludeCursor;
         _currentColor = _settings.StyleColor;
         _currentStrokeThickness = _settings.StrokeThickness;
         _currentFontSize = _settings.FontSize;
@@ -124,6 +126,7 @@ public partial class MainWindow : Window
             CaptureRegionButton.IsChecked = _captureMode == CaptureTarget.Region;
             CaptureWindowButton.IsChecked = _captureMode == CaptureTarget.Window;
             CaptureDelayBox.SelectedIndex = Array.IndexOf(AppSettings.AllowedCaptureDelays, _captureDelaySeconds);
+            IncludeCursorCheckBox.IsChecked = _includeCursor;
             _ = TryCheckRadioByTag(ToolPanel, _currentColor.ToHex());
             _ = TryCheckRadioByTag(ToolPanel, _currentStrokeThickness.ToString("0.##", CultureInfo.InvariantCulture));
             _ = TryCheckRadioByTag(ToolPanel, _currentFontSize.ToString("0.##", CultureInfo.InvariantCulture));
@@ -323,6 +326,24 @@ public partial class MainWindow : Window
         PersistSettingsOrWarn();
     }
 
+    private void OnIncludeCursorChanged(object sender, RoutedEventArgs e)
+    {
+        if (!_uiReady || _isSyncingControls)
+        {
+            return;
+        }
+
+        bool includeCursor = IncludeCursorCheckBox.IsChecked == true;
+        if (includeCursor == _includeCursor)
+        {
+            return;
+        }
+
+        _includeCursor = includeCursor;
+        UpdateCaptureUi();
+        PersistSettingsOrWarn();
+    }
+
     private void OnSettingsClick(object sender, RoutedEventArgs e)
     {
         if (_isCapturing || _isFileDialogOpen || _isClosing)
@@ -401,6 +422,7 @@ public partial class MainWindow : Window
             Hotkey = _hotkey,
             CaptureTarget = _captureMode,
             CaptureDelaySeconds = _captureDelaySeconds,
+            IncludeCursor = _includeCursor,
             LastDirectory = _lastDirectory,
             StyleColor = _currentColor,
             StrokeThickness = _currentStrokeThickness,
@@ -493,7 +515,7 @@ public partial class MainWindow : Window
             }
 
             PixelRect virtualBounds = ScreenCapturer.GetVirtualScreenBounds();
-            BitmapSource desktop = ScreenCapturer.CaptureVirtualScreen();
+            BitmapSource desktop = ScreenCapturer.CaptureVirtualScreen(_includeCursor);
             CaptureOverlayWindow overlay = CaptureOverlayWindow.Create(_captureMode, desktop, virtualBounds);
 
             var completion = new TaskCompletionSource<Int32Rect?>(TaskCreationOptions.RunContinuationsAsynchronously);

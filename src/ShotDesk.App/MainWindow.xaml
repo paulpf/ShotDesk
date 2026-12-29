@@ -253,6 +253,19 @@
                                       AutomationProperties.Name="Verzögerung vor der Aufnahme"
                                       AutomationProperties.AutomationId="CaptureDelayBox" />
 
+                            <CheckBox x:Name="IncludeCursorCheckBox"
+                                      Style="{StaticResource DarkCheckBox}"
+                                      Content="Mauszeiger"
+                                      FontSize="12.5"
+                                      VerticalAlignment="Center"
+                                      Margin="16,0,0,0"
+                                      Checked="OnIncludeCursorChanged"
+                                      Unchecked="OnIncludeCursorChanged"
+                                      ToolTip="Mauszeiger beim Aufnehmen mit ins Bild zeichnen"
+                                      ToolTipService.ShowOnDisabled="True"
+                                      AutomationProperties.Name="Mauszeiger mit aufnehmen"
+                                      AutomationProperties.AutomationId="IncludeCursorCheckBox" />
+
                             <Border Width="1"
                                     Height="16"
                                     Background="{StaticResource BorderBrush}"

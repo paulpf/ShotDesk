@@ -191,6 +191,7 @@ public sealed class SettingsStore
             Hotkey = hotkey,
             CaptureTarget = captureTarget,
             CaptureDelaySeconds = dto.CaptureDelaySeconds ?? 0,
+            IncludeCursor = dto.IncludeCursor ?? false,
             LastDirectory = dto.LastDirectory,
             StyleColor = color,
             StrokeThickness = dto.StrokeThickness ?? 4,
@@ -210,6 +211,7 @@ public sealed class SettingsStore
             HotkeyKey = settings.Hotkey.Key.ToString(),
             CaptureTarget = settings.CaptureTarget.ToString(),
             CaptureDelaySeconds = settings.CaptureDelaySeconds,
+            IncludeCursor = settings.IncludeCursor,
             LastDirectory = settings.LastDirectory,
             StyleColor = settings.StyleColor.ToHex(),
             StrokeThickness = settings.StrokeThickness,
@@ -236,6 +238,8 @@ public sealed class SettingsStore
         public string? CaptureTarget { get; set; }
 
         public int? CaptureDelaySeconds { get; set; }
+
+        public bool? IncludeCursor { get; set; }
 
         public string? LastDirectory { get; set; }
 

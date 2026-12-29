@@ -26,6 +26,11 @@ internal static class NativeMethods
     public const uint Srccopy = 0x00CC0020;
     public const uint CaptureBlt = 0x40000000;
 
+    public const int CursorShowing = 0x0001;
+    public const int CursorSuppressed = 0x0002;
+    public const uint DiNormal = 0x0003;
+    public const int IdcArrow = 32512;
+
     public const uint SwpNoActivate = 0x0010;
     public const uint SwpShowWindow = 0x0040;
 
@@ -71,6 +76,49 @@ internal static class NativeMethods
         public int Height => Bottom - Top;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Win32Point
+    {
+        public int X;
+        public int Y;
+    }
+
+    /// <summary>Spiegel von <c>CURSORINFO</c>; <see cref="Size"/> muss vor dem Aufruf gesetzt sein.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct CursorInfo
+    {
+        public int Size;
+        public int Flags;
+        public IntPtr Cursor;
+        public Win32Point Position;
+    }
+
+    /// <summary>Spiegel von <c>ICONINFO</c>. Die beiden Bitmap-Handles müssen vom Aufrufer freigegeben werden.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct IconInfo
+    {
+        [MarshalAs(UnmanagedType.Bool)]
+        public bool IsIcon;
+
+        public int HotspotX;
+        public int HotspotY;
+        public IntPtr MaskBitmap;
+        public IntPtr ColorBitmap;
+    }
+
+    /// <summary>Spiegel von <c>BITMAP</c> für <c>GetObject</c> auf einem Cursor-Bitmap-Handle.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Bitmap
+    {
+        public int Type;
+        public int Width;
+        public int Height;
+        public int WidthBytes;
+        public ushort Planes;
+        public ushort BitsPerPixel;
+        public IntPtr Bits;
+    }
+
     [DllImport("user32.dll")]
     public static extern int GetSystemMetrics(int nIndex);
 
@@ -109,6 +157,33 @@ internal static class NativeMethods
     [DllImport("gdi32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool DeleteDC(IntPtr hDc);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool GetCursorInfo(ref CursorInfo cursorInfo);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool GetIconInfo(IntPtr hIcon, out IconInfo iconInfo);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool DrawIconEx(
+        IntPtr hDc,
+        int xLeft,
+        int yTop,
+        IntPtr hIcon,
+        int cxWidth,
+        int cyWidth,
+        uint istepIfAniCur,
+        IntPtr hbrFlickerFreeDraw,
+        uint diFlags);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern IntPtr LoadCursor(IntPtr hInstance, IntPtr cursorName);
+
+    [DllImport("gdi32.dll", EntryPoint = "GetObjectW", SetLastError = true)]
+    public static extern int GetObjectBitmap(IntPtr hObject, int size, out Bitmap bitmap);
 
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

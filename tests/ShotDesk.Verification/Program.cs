@@ -50,6 +50,7 @@ internal static class Program
             ("ScreenCapturer: echte Desktopaufnahme", IntegrationTests.ScreenCapturer_CapturesRealDesktop),
             ("ScreenCapturer: leere Region wird abgelehnt", _ => IntegrationTests.ScreenCapturer_RejectsEmptyRegion()),
             ("ScreenCapturer: GDI-Aufnahme wird deckend normalisiert", _ => IntegrationTests.ScreenCapturer_NormalizesGdiCaptureToOpaquePbgra32()),
+            ("ScreenCapturer: Mauszeiger wird ins Bild gezeichnet", _ => IntegrationTests.ScreenCapturer_DrawsCursorIconIntoBitmap()),
             ("ClipboardService: Bild in Zwischenablage", IntegrationTests.ClipboardService_CopiesComposedImage),
             // Die Hauptfenster-Tests laufen bewusst vor dem Einstellungsdialog: Der erste
             // Hauptfenster-Start registriert den globalen Hotkey, bevor der Dispatcher

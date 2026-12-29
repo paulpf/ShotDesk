@@ -504,6 +504,7 @@ internal static class UiTests
             RadioButton regionButton = Find<RadioButton>(window, "CaptureRegionButton");
             RadioButton windowButton = Find<RadioButton>(window, "CaptureWindowButton");
             ComboBox delayBox = Find<ComboBox>(window, "CaptureDelayBox");
+            CheckBox includeCursorBox = Find<CheckBox>(window, "IncludeCursorCheckBox");
             Button captureButton = Find<Button>(window, "CaptureButton");
             Button emptyCaptureButton = Find<Button>(window, "EmptyCaptureButton");
             Button settingsButton = Find<Button>(window, "SettingsButton");
@@ -525,6 +526,7 @@ internal static class UiTests
 
             Check.True(windowButton.IsChecked == true && regionButton.IsChecked == false, "Gespeicherter Aufnahmemodus „Fenster“ muss vorausgewählt sein.");
             Check.Equal(2, delayBox.SelectedIndex, "Gespeicherte Verzögerung 5 s muss Index 2 (Sofort, 3 s, 5 s, 10 s) entsprechen.");
+            Check.False(includeCursorBox.IsChecked == true, "Mauszeiger-Option muss standardmäßig deaktiviert sein.");
             Check.Equal("Hotkey: Strg+Alt+S", hotkeyHint.Text, "Hotkey-Hinweis muss den Standard anzeigen.");
             Check.Equal("Globaler Hotkey: Strg+Alt+S · 5 s Verzögerung", emptyHint.Text, "Leerzustand muss Hotkey und Verzögerung zeigen.");
             Check.Equal("Fenster aufnehmen nach 5 s (Strg+Alt+S)", captureButton.ToolTip as string, "Aufnehmen-Tooltip muss Modus, Verzögerung und Hotkey nennen.");
@@ -535,6 +537,7 @@ internal static class UiTests
             // Wechsel auf Bereich, Verzögerung 10 s und neue Stilwerte.
             regionButton.IsChecked = true;
             delayBox.SelectedIndex = 3;
+            includeCursorBox.IsChecked = true;
             FindRadioByTag(toolPanel, "Colors", "#FF43A047").IsChecked = true;
             FindRadioByTag(toolPanel, "Thickness", "8").IsChecked = true;
             FindRadioByTag(toolPanel, "FontSize", "48").IsChecked = true;
@@ -550,6 +553,8 @@ internal static class UiTests
             SettingsLoadResult afterOptionChange = store.Load();
             Check.Equal(CaptureTarget.Region, afterOptionChange.Settings.CaptureTarget, "Moduswechsel muss sofort gespeichert werden.");
             Check.Equal(10, afterOptionChange.Settings.CaptureDelaySeconds, "Verzögerung muss sofort gespeichert werden.");
+            Check.True(afterOptionChange.Settings.IncludeCursor, "Mauszeiger-Option muss sofort gespeichert werden.");
+            Check.True(GetField<bool>(window, "_includeCursor"), "Mauszeiger-Option muss im Hauptfenster ankommen.");
             Check.Equal(initial.Hotkey, afterOptionChange.Settings.Hotkey, "Hotkey darf sich beim Moduswechsel nicht ändern.");
 
             // Hotkey wechseln: muss global registriert werden und die Oberfläche aktualisieren.
@@ -578,6 +583,7 @@ internal static class UiTests
             Check.Equal(newHotkey, final.Settings.Hotkey, "Geänderter Hotkey muss gespeichert sein.");
             Check.Equal(CaptureTarget.Region, final.Settings.CaptureTarget, "Aufnahmemodus muss gespeichert sein.");
             Check.Equal(10, final.Settings.CaptureDelaySeconds, "Verzögerung muss gespeichert sein.");
+            Check.True(final.Settings.IncludeCursor, "Mauszeiger-Option muss gespeichert sein.");
             Check.Equal(new ArgbColor(255, 0x43, 0xA0, 0x47), final.Settings.StyleColor, "Gewählte Farbe muss gespeichert sein.");
             Check.Equal(8.0, final.Settings.StrokeThickness, "Gewählte Linienstärke muss gespeichert sein.");
             Check.Equal(48.0, final.Settings.FontSize, "Gewählte Schriftgröße muss gespeichert sein.");
@@ -759,8 +765,8 @@ internal static class UiTests
             string[] names =
             [
                 "CaptureButton", "SaveButton", "CopyButton", "OpenButton", "SaveAsButton", "SettingsButton",
-                "CaptureDelayBox", "CaptureRegionButton", "CaptureWindowButton", "HotkeyHintText", "EmptyCaptureButton",
-                "EmptyOpenButton",
+                "CaptureDelayBox", "IncludeCursorCheckBox", "CaptureRegionButton", "CaptureWindowButton", "HotkeyHintText",
+                "EmptyCaptureButton", "EmptyOpenButton",
             ];
 
             foreach (string name in names)

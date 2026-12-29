@@ -1,5 +1,7 @@
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using ShotDesk.App.Rendering;
@@ -284,6 +286,93 @@ internal static class IntegrationTests
         Check.True(normalizedBgr.AsSpan().SequenceEqual(new byte[] { 0x01, 0x02, 0x03, 0xFF }),
             $"Bgr32-Quelle muss deckend erhalten bleiben, war: {BitConverter.ToString(normalizedBgr)}.");
     }
+
+    public static void ScreenCapturer_DrawsCursorIconIntoBitmap()
+    {
+        IntPtr screenDc = NativeMethods.GetDC(IntPtr.Zero);
+        if (screenDc == IntPtr.Zero)
+        {
+            throw new SkipException("In dieser Sitzung ist kein Bildschirm-Gerätekontext verfügbar.");
+        }
+
+        const int size = 96;
+        const uint whiteness = 0x00FF0062;
+        const int hotX = 32;
+        const int hotY = 32;
+        IntPtr memoryDc = IntPtr.Zero;
+        IntPtr bitmap = IntPtr.Zero;
+        IntPtr previous = IntPtr.Zero;
+        try
+        {
+            memoryDc = NativeMethods.CreateCompatibleDC(screenDc);
+            Check.True(memoryDc != IntPtr.Zero, "Ein Speicher-Gerätekontext muss erstellt werden können.");
+            bitmap = NativeMethods.CreateCompatibleBitmap(screenDc, size, size);
+            Check.True(bitmap != IntPtr.Zero, "Eine Zeichenfläche muss erstellt werden können.");
+            previous = NativeMethods.SelectObject(memoryDc, bitmap);
+            Check.True(previous != IntPtr.Zero, "Die Zeichenfläche muss ausgewählt werden können.");
+            Check.True(PatBlt(memoryDc, 0, 0, size, size, whiteness), "Die Zeichenfläche muss weiß gefüllt werden können.");
+
+            IntPtr cursor = NativeMethods.LoadCursor(IntPtr.Zero, new IntPtr(NativeMethods.IdcArrow));
+            Check.True(cursor != IntPtr.Zero, "Der Standard-Pfeilcursor muss geladen werden können.");
+
+            Check.False(ScreenCapturer.DrawCursorIcon(memoryDc, hotX, hotY, IntPtr.Zero),
+                "Ohne Cursor-Handle darf nichts gezeichnet werden.");
+            Check.False(ScreenCapturer.DrawCursorIcon(IntPtr.Zero, hotX, hotY, cursor),
+                "Ohne Zeichenfläche darf nichts gezeichnet werden.");
+            Check.True(ScreenCapturer.DrawCursorIcon(memoryDc, hotX, hotY, cursor),
+                "Der Cursor muss in die Zeichenfläche gezeichnet werden können.");
+
+            BitmapSource raw = Imaging.CreateBitmapSourceFromHBitmap(
+                bitmap, IntPtr.Zero, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
+            BitmapSource opaque = new FormatConvertedBitmap(raw, PixelFormats.Bgr32, null, 0);
+            byte[] pixels = ReadPbgra32Pixels(opaque);
+
+            // Der Standardpfeil besitzt dunkle Umrisse; rund um den Hotspot muss die weiße
+            // Fläche sichtbar verändert worden sein.
+            int changed = 0;
+            for (int y = hotY - 8; y < hotY + 32; y++)
+            {
+                for (int x = hotX - 8; x < hotX + 32; x++)
+                {
+                    Rgba pixel = GetPixelFromBuffer(pixels, size, x, y);
+                    // Auch weich gezeichnete Kanten und Schatten zählen als Veränderung gegenüber Weiß.
+                    if (pixel.R < 240 || pixel.G < 240 || pixel.B < 240)
+                    {
+                        changed++;
+                    }
+                }
+            }
+
+            Check.True(changed > 60, $"Der gezeichnete Mauszeiger muss dunkle Pixel erzeugen (gefunden: {changed}).");
+
+            Rgba corner = GetPixelFromBuffer(pixels, size, 4, 4);
+            Check.True(corner.R == 255 && corner.G == 255 && corner.B == 255,
+                $"Bereiche außerhalb des Cursors müssen unverändert weiß bleiben, waren {corner}.");
+        }
+        finally
+        {
+            if (memoryDc != IntPtr.Zero && previous != IntPtr.Zero)
+            {
+                _ = NativeMethods.SelectObject(memoryDc, previous);
+            }
+
+            if (bitmap != IntPtr.Zero)
+            {
+                _ = NativeMethods.DeleteObject(bitmap);
+            }
+
+            if (memoryDc != IntPtr.Zero)
+            {
+                _ = NativeMethods.DeleteDC(memoryDc);
+            }
+
+            _ = NativeMethods.ReleaseDC(IntPtr.Zero, screenDc);
+        }
+    }
+
+    [DllImport("gdi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool PatBlt(IntPtr hDc, int x, int y, int width, int height, uint rasterOperation);
 
     public static void ClipboardService_CopiesComposedImage(string outputDirectory)
     {

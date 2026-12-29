@@ -61,6 +61,7 @@ internal static class SettingsTests
         Check.Equal(HotkeyGesture.Default, defaults.Hotkey, "Standard-Hotkey muss Strg+Alt+S sein.");
         Check.Equal(CaptureTarget.Region, defaults.CaptureTarget, "Standardmodus muss Bereich sein.");
         Check.Equal(0, defaults.CaptureDelaySeconds, "Standardverzögerung muss 0 sein.");
+        Check.False(defaults.IncludeCursor, "Mauszeiger darf standardmäßig nicht mit aufgenommen werden.");
         Check.Equal(AppSettings.DefaultStyleColor, defaults.StyleColor, "Standardfarbe muss Rot sein.");
         Check.Equal(4.0, defaults.StrokeThickness, "Standard-Linienstärke muss 4 sein.");
         Check.Equal(24.0, defaults.FontSize, "Standard-Schriftgröße muss 24 sein.");
@@ -97,6 +98,7 @@ internal static class SettingsTests
             Hotkey = new HotkeyGesture(HotkeyModifiers.Control | HotkeyModifiers.Shift, HotkeyKey.F9),
             CaptureTarget = CaptureTarget.Window,
             CaptureDelaySeconds = 5,
+            IncludeCursor = true,
             LastDirectory = "  C:\\Temp\\Bilder  ",
             StyleColor = new ArgbColor(255, 0x1E, 0x88, 0xE5),
             StrokeThickness = 6,
@@ -130,6 +132,7 @@ internal static class SettingsTests
             Hotkey = new HotkeyGesture(HotkeyModifiers.Control | HotkeyModifiers.Alt | HotkeyModifiers.Shift, HotkeyKey.F12),
             CaptureTarget = CaptureTarget.Window,
             CaptureDelaySeconds = 10,
+            IncludeCursor = true,
             LastDirectory = root,
             StyleColor = new ArgbColor(255, 0x1E, 0x88, 0xE5),
             StrokeThickness = 8,
@@ -145,6 +148,7 @@ internal static class SettingsTests
         string json = File.ReadAllText(filePath);
         Check.True(json.Contains("\"HotkeyKey\": \"F12\"", StringComparison.Ordinal), "JSON muss die Hotkey-Taste lesbar enthalten.");
         Check.True(json.Contains("\"CaptureTarget\": \"Window\"", StringComparison.Ordinal), "JSON muss den Aufnahmemodus lesbar enthalten.");
+        Check.True(json.Contains("\"IncludeCursor\": true", StringComparison.Ordinal), "JSON muss die Mauszeiger-Option lesbar enthalten.");
 
         SettingsLoadResult loaded = store.Load();
         Check.Equal<string?>(null, loaded.Warning, "Gültige Datei darf keine Warnung erzeugen.");
@@ -187,6 +191,7 @@ internal static class SettingsTests
             "Vorhandene Hotkey-Taste muss mit Standardmodifikatoren kombiniert werden.");
         Check.True(partial.Settings.WindowMaximized, "Vorhandenes Fenster-Flag muss übernommen werden.");
         Check.Equal(CaptureTarget.Region, partial.Settings.CaptureTarget, "Fehlender Aufnahmemodus muss Bereich sein.");
+        Check.False(partial.Settings.IncludeCursor, "Fehlende Mauszeiger-Option muss deaktiviert sein.");
 
         // Schreibfehler (Ziel ist ein Verzeichnis) dürfen nicht als Ausnahme entweichen.
         string directoryAsFile = Path.Combine(root, "ist-ein-ordner");

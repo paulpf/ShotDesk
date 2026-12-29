@@ -39,6 +39,9 @@ public sealed record AppSettings
 
     public int CaptureDelaySeconds { get; init; }
 
+    /// <summary>Zeichnet den Mauszeiger an seiner Position beim Auslösen der Aufnahme mit ins Bild.</summary>
+    public bool IncludeCursor { get; init; }
+
     /// <summary>Zuletzt verwendeter Speicherordner; wird beim Start nur genutzt, wenn er existiert.</summary>
     public string? LastDirectory { get; init; }
 

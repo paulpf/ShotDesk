@@ -30,14 +30,20 @@ public static class ScreenCapturer
         return new PixelRect(x, y, width, height);
     }
 
-    /// <summary>Nimmt den gesamten virtuellen Desktop mit der angegebenen BitBlt-Region auf.</summary>
-    public static BitmapSource CaptureVirtualScreen()
+    /// <summary>
+    /// Nimmt den gesamten virtuellen Desktop auf. Mit <paramref name="includeCursor"/> wird
+    /// der sichtbare Mauszeiger an seiner aktuellen Position mit ins Bild gezeichnet.
+    /// </summary>
+    public static BitmapSource CaptureVirtualScreen(bool includeCursor = false)
     {
-        return CaptureRegion(GetVirtualScreenBounds());
+        return CaptureRegion(GetVirtualScreenBounds(), includeCursor);
     }
 
-    /// <summary>Nimmt einen rechteckigen Bildschirmausschnitt in physischen Pixeln auf.</summary>
-    public static BitmapSource CaptureRegion(PixelRect region)
+    /// <summary>
+    /// Nimmt einen rechteckigen Bildschirmausschnitt in physischen Pixeln auf. Der optionale
+    /// Mauszeiger wird nur gezeichnet, wenn seine Position im Ausschnitt liegt.
+    /// </summary>
+    public static BitmapSource CaptureRegion(PixelRect region, bool includeCursor = false)
     {
         if (region.IsEmpty)
         {
@@ -93,6 +99,13 @@ public static class ScreenCapturer
                 throw new Win32Exception(Marshal.GetLastWin32Error(), "Der Bildschirminhalt konnte nicht kopiert werden.");
             }
 
+            if (includeCursor)
+            {
+                // Der Mauszeiger wird direkt in die Aufnahmefläche gezeichnet, bevor sie in
+                // eine BitmapSource umgewandelt wird. Ein Fehler darf die Aufnahme nicht abbrechen.
+                _ = TryDrawCursor(memoryDc, region);
+            }
+
             BitmapSource source = Imaging.CreateBitmapSourceFromHBitmap(
                 bitmap,
                 IntPtr.Zero,
@@ -135,6 +148,95 @@ public static class ScreenCapturer
                 _ = NativeMethods.ReleaseDC(IntPtr.Zero, screenDc);
             }
         }
+    }
+
+    /// <summary>
+    /// Liest den aktuell sichtbaren Mauszeiger aus und zeichnet ihn an seiner Position
+    /// relativ zum Aufnahmebereich in die angegebene Zeichenfläche. Gibt <c>false</c>
+    /// zurück, wenn kein Mauszeiger sichtbar ist oder das Zeichnen fehlschlägt.
+    /// </summary>
+    internal static bool TryDrawCursor(IntPtr targetDc, PixelRect region)
+    {
+        var info = new NativeMethods.CursorInfo
+        {
+            Size = Marshal.SizeOf<NativeMethods.CursorInfo>(),
+        };
+
+        if (!NativeMethods.GetCursorInfo(ref info) ||
+            (info.Flags & NativeMethods.CursorShowing) == 0 ||
+            (info.Flags & NativeMethods.CursorSuppressed) != 0 ||
+            info.Cursor == IntPtr.Zero)
+        {
+            return false;
+        }
+
+        int x = info.Position.X - region.X;
+        int y = info.Position.Y - region.Y;
+
+        // Liegt der Zeiger weit außerhalb des Ausschnitts, ist Zeichnen unnötig; GDI würde
+        // den Cursor ohnehin vollständig abschneiden.
+        const int maxCursorExtent = 256;
+        if (x < -maxCursorExtent || y < -maxCursorExtent ||
+            x > region.Width + maxCursorExtent || y > region.Height + maxCursorExtent)
+        {
+            return false;
+        }
+
+        return DrawCursorIcon(targetDc, x, y, info.Cursor);
+    }
+
+    /// <summary>
+    /// Zeichnet ein Cursor-Handle mit Hotspot bei (<paramref name="x"/>, <paramref name="y"/>)
+    /// in die Zeichenfläche. Die Größe wird aus den Cursor-Bitmaps bestimmt, damit der Zeiger
+    /// auch auf Monitoren mit abweichender DPI-Skalierung korrekt dargestellt wird.
+    /// </summary>
+    internal static bool DrawCursorIcon(IntPtr targetDc, int x, int y, IntPtr cursorHandle)
+    {
+        if (targetDc == IntPtr.Zero || cursorHandle == IntPtr.Zero)
+        {
+            return false;
+        }
+
+        int width = 0;
+        int height = 0;
+        if (NativeMethods.GetIconInfo(cursorHandle, out NativeMethods.IconInfo iconInfo))
+        {
+            try
+            {
+                bool hasColorBitmap = iconInfo.ColorBitmap != IntPtr.Zero;
+                IntPtr bitmap = hasColorBitmap ? iconInfo.ColorBitmap : iconInfo.MaskBitmap;
+                if (bitmap != IntPtr.Zero &&
+                    NativeMethods.GetObjectBitmap(bitmap, Marshal.SizeOf<NativeMethods.Bitmap>(), out NativeMethods.Bitmap bitmapInfo) != 0)
+                {
+                    width = Math.Abs(bitmapInfo.Width);
+                    // Monochrome Cursor speichern AND- und XOR-Maske untereinander in einer Bitmap.
+                    height = hasColorBitmap ? Math.Abs(bitmapInfo.Height) : Math.Abs(bitmapInfo.Height) / 2;
+                }
+            }
+            finally
+            {
+                if (iconInfo.MaskBitmap != IntPtr.Zero)
+                {
+                    _ = NativeMethods.DeleteObject(iconInfo.MaskBitmap);
+                }
+
+                if (iconInfo.ColorBitmap != IntPtr.Zero)
+                {
+                    _ = NativeMethods.DeleteObject(iconInfo.ColorBitmap);
+                }
+            }
+        }
+
+        return NativeMethods.DrawIconEx(
+            targetDc,
+            x,
+            y,
+            cursorHandle,
+            width,
+            height,
+            0,
+            IntPtr.Zero,
+            NativeMethods.DiNormal);
     }
 
     /// <summary>
