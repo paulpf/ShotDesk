@@ -854,6 +854,183 @@ internal static class UiTests
             "Ohne Auswahl darf kein Griff getroffen werden.");
     }
 
+    public static void EditorView_NewToolsDraftAndPlaceNumbers()
+    {
+        EnsureApplication();
+
+        var document = new AnnotationDocument();
+        var editor = new EditorView(document);
+        editor.LoadScreenshot(IntegrationTests.CreateBackdrop(400, 300), zoom: 1.0);
+        editor.CurrentColor = ArgbColor.FromRgb(0x1E, 0x88, 0xE5);
+        editor.CurrentStrokeThickness = 6;
+        editor.CurrentFontSize = 32;
+
+        FieldInfo dragStartField = typeof(EditorView).GetField("_dragStart", BindingFlags.Instance | BindingFlags.NonPublic)
+            ?? throw new VerificationException("Feld _dragStart wurde nicht gefunden.");
+        dragStartField.SetValue(editor, new PointD(40, 50));
+
+        // Linie: normal und mit Umschalt-Rastung auf 45°-Schritte.
+        editor.ActiveTool = EditorTool.Line;
+        var lineDraft = (LineAnnotation)InvokePrivateResult<Annotation>(editor, "BuildDraftAnnotation", new PointD(140, 120), false)!;
+        Check.Equal(new PointD(40, 50), lineDraft.Start, "Linienentwurf muss am Ziehstart beginnen.");
+        Check.Equal(new PointD(140, 120), lineDraft.End, "Linienentwurf muss am Zeiger enden.");
+        Check.Equal(editor.CurrentColor, lineDraft.Color, "Linie muss die gewählte Farbe übernehmen.");
+        Check.Near(6, lineDraft.StrokeThickness, 1e-9, "Linie muss die gewählte Stärke übernehmen.");
+
+        var snappedLine = (LineAnnotation)InvokePrivateResult<Annotation>(editor, "BuildDraftAnnotation", new PointD(140, 57), true)!;
+        Check.Equal(new PointD(140, 50), snappedLine.End, "Umschalt muss die Linie auf die Waagerechte rasten.");
+
+        Check.False(InvokePrivateResult<bool>(
+                editor,
+                "IsLargeEnough",
+                new LineAnnotation(new PointD(10, 10), new PointD(11, 11), ArgbColor.White, 4)),
+            "Eine winzige Linie darf nicht übernommen werden.");
+        Check.True(InvokePrivateResult<bool>(editor, "IsLargeEnough", lineDraft), "Eine ausreichend lange Linie muss übernommen werden.");
+
+        // Ellipse: normal und mit Umschalt als Kreis.
+        editor.ActiveTool = EditorTool.Ellipse;
+        var ellipseDraft = (EllipseAnnotation)InvokePrivateResult<Annotation>(editor, "BuildDraftAnnotation", new PointD(140, 120), false)!;
+        Check.Equal(new RectD(40, 50, 100, 70), ellipseDraft.Rect, "Ellipsenentwurf muss aus Ziehstart und Zeiger entstehen.");
+        Check.Equal(editor.CurrentColor, ellipseDraft.Color, "Ellipse muss die gewählte Farbe übernehmen.");
+        var circleDraft = (EllipseAnnotation)InvokePrivateResult<Annotation>(editor, "BuildDraftAnnotation", new PointD(140, 110), true)!;
+        Check.Equal(new RectD(40, 50, 100, 100), circleDraft.Rect, "Umschalt muss aus der Ellipse einen Kreis machen.");
+        Check.False(InvokePrivateResult<bool>(
+                editor,
+                "IsLargeEnough",
+                new EllipseAnnotation(new RectD(10, 10, 2, 40), ArgbColor.White, 4)),
+            "Eine zu schmale Ellipse darf nicht übernommen werden.");
+        Check.True(InvokePrivateResult<bool>(editor, "IsLargeEnough", ellipseDraft), "Eine ausreichend große Ellipse muss übernommen werden.");
+
+        // Nummerierung: fortlaufend ab 1, neue Plakette wird ausgewählt.
+        editor.ActiveTool = EditorTool.Number;
+        InvokePrivate(editor, "PlaceNumber", new PointD(100, 120));
+        InvokePrivate(editor, "PlaceNumber", new PointD(200, 140));
+        NumberAnnotation[] numbers = document.Annotations.OfType<NumberAnnotation>().ToArray();
+        Check.Equal(2, numbers.Length, "Zwei Klicks müssen zwei Nummern-Plaketten anlegen.");
+        Check.Equal(1, numbers[0].Number, "Erste Plakette muss die Nummer 1 tragen.");
+        Check.Equal(2, numbers[1].Number, "Zweite Plakette muss die Nummer 2 tragen.");
+        Check.Equal(new PointD(100, 120), numbers[0].Center, "Erste Plakette muss an der Klickposition liegen.");
+        Check.Equal(new PointD(200, 140), numbers[1].Center, "Zweite Plakette muss an der Klickposition liegen.");
+        Check.Equal(editor.CurrentColor, numbers[0].Color, "Plakette muss die gewählte Farbe übernehmen.");
+        Check.Near(32, numbers[0].FontSize, 1e-9, "Plakette muss die gewählte Schriftgröße übernehmen.");
+        Check.Equal(numbers[1].Id, editor.SelectedAnnotationId, "Zuletzt gesetzte Plakette muss ausgewählt sein.");
+
+        // Nach dem Löschen einer Plakette läuft die Nummerierung ohne Wiederverwendung weiter.
+        Check.True(document.Remove(numbers[0].Id), "Erste Plakette muss sich löschen lassen.");
+        InvokePrivate(editor, "PlaceNumber", new PointD(300, 160));
+        NumberAnnotation third = document.Annotations.OfType<NumberAnnotation>().Last();
+        Check.Equal(3, third.Number, "Neue Plakette muss die höchste vorhandene Nummer fortschreiben.");
+
+        // Trefferprüfung für Linie, Ellipse und Nummer.
+        var line = new LineAnnotation(new PointD(20, 250), new PointD(180, 250), ArgbColor.White, 4);
+        var ellipse = new EllipseAnnotation(new RectD(220, 210, 80, 60), ArgbColor.White, 4);
+        document.Add(line);
+        document.Add(ellipse);
+        Annotation? hitLine = InvokePrivateResult<Annotation>(editor, "HitTest", new PointD(100, 251));
+        Check.True(hitLine is LineAnnotation && hitLine.Id == line.Id, "Trefferprüfung muss die Linie entlang ihres Verlaufs finden.");
+        Annotation? hitEllipse = InvokePrivateResult<Annotation>(editor, "HitTest", new PointD(260, 212));
+        Check.True(hitEllipse is EllipseAnnotation && hitEllipse.Id == ellipse.Id, "Trefferprüfung muss die Ellipse in ihrem Bereich finden.");
+        Annotation? hitNumber = InvokePrivateResult<Annotation>(editor, "HitTest", new PointD(300, 160));
+        Check.True(hitNumber is NumberAnnotation && hitNumber.Id == third.Id, "Trefferprüfung muss die Nummern-Plakette finden.");
+    }
+
+    public static void MainWindow_AppliesStyleToNewAnnotationTypes()
+    {
+        EnsureApplication();
+
+        MainWindow? window = null;
+        try
+        {
+            window = new MainWindow();
+            window.Show();
+            PumpDispatcher();
+            window.LoadScreenshot(IntegrationTests.CreateBackdrop(640, 400));
+            PumpDispatcher();
+
+            AnnotationDocument document = GetField<AnnotationDocument>(window, "_document");
+            EditorView editor = GetField<EditorView>(window, "_editor");
+            StackPanel toolPanel = Find<StackPanel>(window, "ToolPanel");
+            RadioButton lineTool = Find<RadioButton>(window, "LineToolButton");
+            RadioButton ellipseTool = Find<RadioButton>(window, "EllipseToolButton");
+            RadioButton numberTool = Find<RadioButton>(window, "NumberToolButton");
+
+            lineTool.IsChecked = true;
+            Check.Equal(EditorTool.Line, editor.ActiveTool, "Linie-Schaltfläche muss das Linienwerkzeug aktivieren.");
+            ellipseTool.IsChecked = true;
+            Check.Equal(EditorTool.Ellipse, editor.ActiveTool, "Ellipse-Schaltfläche muss das Ellipsenwerkzeug aktivieren.");
+            numberTool.IsChecked = true;
+            Check.Equal(EditorTool.Number, editor.ActiveTool, "Nummer-Schaltfläche muss das Nummernwerkzeug aktivieren.");
+
+            // Linie: Auswahl übernimmt den Stil, Änderungen wirken direkt auf die Linie.
+            var line = new LineAnnotation(new PointD(40, 40), new PointD(200, 120), ArgbColor.FromRgb(0xE5, 0x39, 0x35), 4);
+            document.Add(line);
+            SetSelectedAnnotationId(editor, line.Id);
+            PumpDispatcher();
+            Check.True(FindRadioByTag(toolPanel, "Colors", "#FFE53935").IsChecked == true,
+                "Auswahl der Linie muss die Farbwahl auf Rot stellen.");
+            Check.True(FindRadioByTag(toolPanel, "Thickness", "4").IsChecked == true,
+                "Auswahl der Linie muss die Linienstärke auf 4 stellen.");
+
+            FindRadioByTag(toolPanel, "Colors", "#FF43A047").IsChecked = true;
+            FindRadioByTag(toolPanel, "Thickness", "8").IsChecked = true;
+            LineAnnotation updatedLine = document.Annotations.OfType<LineAnnotation>().Single();
+            Check.Equal(ArgbColor.FromRgb(0x43, 0xA0, 0x47), updatedLine.Color, "Farbwechsel muss die ausgewählte Linie einfärben.");
+            Check.Near(8, updatedLine.StrokeThickness, 1e-9, "Stärkewechsel muss die ausgewählte Linie verdicken.");
+            Check.Equal(line.Id, updatedLine.Id, "Stiländerung darf die Identität der Linie nicht ändern.");
+
+            // Ellipse: Auswahl übernimmt ihren Stil, Änderungen wirken direkt auf die Ellipse.
+            var ellipse = new EllipseAnnotation(new RectD(260, 40, 160, 90), ArgbColor.FromRgb(0x1E, 0x88, 0xE5), 6);
+            document.Add(ellipse);
+            SetSelectedAnnotationId(editor, ellipse.Id);
+            PumpDispatcher();
+            Check.True(FindRadioByTag(toolPanel, "Colors", "#FF1E88E5").IsChecked == true,
+                "Auswahl der Ellipse muss die Farbwahl auf Blau stellen.");
+            Check.True(FindRadioByTag(toolPanel, "Thickness", "6").IsChecked == true,
+                "Auswahl der Ellipse muss die Linienstärke auf 6 stellen.");
+
+            FindRadioByTag(toolPanel, "Colors", "#FFFDD835").IsChecked = true;
+            EllipseAnnotation updatedEllipse = document.Annotations.OfType<EllipseAnnotation>().Single();
+            Check.Equal(ArgbColor.FromRgb(0xFD, 0xD8, 0x35), updatedEllipse.Color, "Farbwechsel muss die ausgewählte Ellipse einfärben.");
+            Check.Near(6, updatedEllipse.StrokeThickness, 1e-9, "Die Linienstärke der Ellipse muss erhalten bleiben.");
+
+            // Nummer: Farbe und Schriftgröße werden auf die Plakette angewendet.
+            var number = new NumberAnnotation(new PointD(500, 160), 3, ArgbColor.FromRgb(0xE5, 0x39, 0x35), 24);
+            document.Add(number);
+            SetSelectedAnnotationId(editor, number.Id);
+            PumpDispatcher();
+            Check.True(FindRadioByTag(toolPanel, "FontSize", "24").IsChecked == true,
+                "Auswahl der Nummer muss die Schriftgröße auf 24 stellen.");
+
+            FindRadioByTag(toolPanel, "Colors", "#FF8E24AA").IsChecked = true;
+            FindRadioByTag(toolPanel, "FontSize", "40").IsChecked = true;
+            NumberAnnotation updatedNumber = document.Annotations.OfType<NumberAnnotation>().Single();
+            Check.Equal(ArgbColor.FromRgb(0x8E, 0x24, 0xAA), updatedNumber.Color, "Farbwechsel muss die ausgewählte Plakette einfärben.");
+            Check.Near(40, updatedNumber.FontSize, 1e-9, "Schriftgrößenwechsel muss die ausgewählte Plakette vergrößern.");
+            Check.Equal(3, updatedNumber.Number, "Die Nummer der Plakette muss erhalten bleiben.");
+            Check.Equal(number.Id, updatedNumber.Id, "Stiländerung darf die Identität der Plakette nicht ändern.");
+
+            // Das Dokument ist durch die Änderungen schmutzig; vor dem Schließen ohne Rückfrage zurücksetzen.
+            InvokePrivate(window, "SetDirty", false);
+            window.Close();
+            window = null;
+        }
+        finally
+        {
+            if (window is not null)
+            {
+                try
+                {
+                    InvokePrivate(window, "SetDirty", false);
+                    window.Close();
+                }
+                catch
+                {
+                    // Bereinigungsfehler dürfen das ursprüngliche Testergebnis nicht verdecken.
+                }
+            }
+        }
+    }
+
     private static void EnsureApplication()
     {
         // WPF erlaubt pro Prozess nur eine Application-Instanz; alle UI-Tests teilen sie sich.

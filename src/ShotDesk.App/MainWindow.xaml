@@ -320,6 +320,27 @@
                                      Tag="Rectangle"
                                      Checked="OnToolChecked"
                                      ToolTip="Rechteck ziehen; Umschalt erzwingt ein Quadrat" />
+                        <RadioButton x:Name="LineToolButton"
+                                     GroupName="Tools"
+                                     Style="{StaticResource ToolRadioStyle}"
+                                     Content="Linie"
+                                     Tag="Line"
+                                     Checked="OnToolChecked"
+                                     ToolTip="Gerade Linie ziehen; Umschalt rastet auf 45°-Schritte" />
+                        <RadioButton x:Name="EllipseToolButton"
+                                     GroupName="Tools"
+                                     Style="{StaticResource ToolRadioStyle}"
+                                     Content="Ellipse"
+                                     Tag="Ellipse"
+                                     Checked="OnToolChecked"
+                                     ToolTip="Ellipse ziehen; Umschalt erzwingt einen Kreis" />
+                        <RadioButton x:Name="NumberToolButton"
+                                     GroupName="Tools"
+                                     Style="{StaticResource ToolRadioStyle}"
+                                     Content="Nummer"
+                                     Tag="Number"
+                                     Checked="OnToolChecked"
+                                     ToolTip="Auf die Zeichenfläche klicken, um fortlaufend nummerierte Plaketten zu setzen" />
                         <RadioButton x:Name="TextToolButton"
                                      GroupName="Tools"
                                      Style="{StaticResource ToolRadioStyle}"
@@ -379,7 +400,7 @@
                                 ToolTipService.ShowOnDisabled="True"
                                 AutomationProperties.AutomationId="DeleteButton" />
 
-                        <TextBlock Text="Tipp: Im Auswahlwerkzeug verschiebt Ziehen die Annotation, die Griffe ändern die Größe. Umschalt rastet Pfeile auf 45° und Rechtecke auf Quadrate."
+                        <TextBlock Text="Tipp: Im Auswahlwerkzeug verschiebt Ziehen die Annotation, die Griffe ändern die Größe. Umschalt rastet Pfeile und Linien auf 45° und Rechtecke sowie Ellipsen auf Quadrate."
                                    TextWrapping="Wrap"
                                    Foreground="{StaticResource TextMutedBrush}"
                                    FontSize="11"
@@ -443,7 +464,7 @@
                                        Foreground="{StaticResource TextPrimaryBrush}"
                                        HorizontalAlignment="Center"
                                        Margin="0,0,0,10" />
-                            <TextBlock Text="Nimm einen Bildschirmbereich auf oder öffne ein vorhandenes Bild, markiere Details mit Pfeilen, Rechtecken und Text und speichere das Ergebnis als PNG oder kopiere es in die Zwischenablage."
+                            <TextBlock Text="Nimm einen Bildschirmbereich auf oder öffne ein vorhandenes Bild, markiere Details mit Pfeilen, Linien, Rechtecken, Ellipsen, Nummern und Text und speichere das Ergebnis als PNG oder kopiere es in die Zwischenablage."
                                        Foreground="{StaticResource TextSecondaryBrush}"
                                        FontSize="14"
                                        TextWrapping="Wrap"

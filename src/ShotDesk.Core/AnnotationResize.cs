@@ -35,8 +35,8 @@ public static class AnnotationResize
         ArgumentNullException.ThrowIfNull(annotation);
         return annotation switch
         {
-            ArrowAnnotation => LinearHandles,
-            RectangleAnnotation => CornerHandles,
+            ArrowAnnotation or LineAnnotation => LinearHandles,
+            RectangleAnnotation or EllipseAnnotation => CornerHandles,
             _ => Array.Empty<ResizeHandle>(),
         };
     }
@@ -53,8 +53,17 @@ public static class AnnotationResize
             case ArrowAnnotation arrow when handle == ResizeHandle.End:
                 position = arrow.End;
                 return true;
+            case LineAnnotation line when handle == ResizeHandle.Start:
+                position = line.Start;
+                return true;
+            case LineAnnotation line when handle == ResizeHandle.End:
+                position = line.End;
+                return true;
             case RectangleAnnotation rectangle when IsCornerHandle(handle):
                 position = GetCorner(rectangle.Rect, handle);
+                return true;
+            case EllipseAnnotation ellipse when IsCornerHandle(handle):
+                position = GetCorner(ellipse.Rect, handle);
                 return true;
             default:
                 position = default;
@@ -66,7 +75,8 @@ public static class AnnotationResize
     /// Verschiebt den angegebenen Griff auf <paramref name="pointer"/> und liefert die
     /// geänderte Annotation mit gleicher <see cref="Annotation.Id"/>. Der Zeiger wird auf
     /// <paramref name="bounds"/> begrenzt; mit <paramref name="constrain"/> rasten Pfeile
-    /// auf 45°-Schritte und Rechtecke auf Quadrate (wie beim Zeichnen mit Umschalt).
+    /// und Linien auf 45°-Schritte und Rechtecke sowie Ellipsen auf Quadrate (wie beim
+    /// Zeichnen mit Umschalt).
     /// Gibt <c>null</c> zurück, wenn die Annotation oder der Griff nicht unterstützt wird.
     /// </summary>
     public static Annotation? Resize(
@@ -100,8 +110,26 @@ public static class AnnotationResize
 
                 return null;
 
+            case LineAnnotation line:
+                if (handle == ResizeHandle.Start)
+                {
+                    PointD start = constrain ? GeometryUtil.ConstrainAngle(line.End, clamped) : clamped;
+                    return line with { Start = ClampToBounds(start, bounds) };
+                }
+
+                if (handle == ResizeHandle.End)
+                {
+                    PointD end = constrain ? GeometryUtil.ConstrainAngle(line.Start, clamped) : clamped;
+                    return line with { End = ClampToBounds(end, bounds) };
+                }
+
+                return null;
+
             case RectangleAnnotation rectangle when IsCornerHandle(handle):
                 return rectangle with { Rect = ResizeRect(rectangle.Rect, handle, clamped, bounds, constrain) };
+
+            case EllipseAnnotation ellipse when IsCornerHandle(handle):
+                return ellipse with { Rect = ResizeRect(ellipse.Rect, handle, clamped, bounds, constrain) };
 
             default:
                 return null;

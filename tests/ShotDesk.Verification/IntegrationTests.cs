@@ -40,13 +40,27 @@ internal static class IntegrationTests
             new RectD(360, 80, 180, 120),
             ArgbColor.FromRgb(0x43, 0xA0, 0x47),
             4);
+        var line = new LineAnnotation(
+            new PointD(470, 270),
+            new PointD(600, 350),
+            ArgbColor.FromRgb(0x1E, 0x88, 0xE5),
+            4);
+        var ellipse = new EllipseAnnotation(
+            new RectD(60, 220, 180, 60),
+            ArgbColor.FromRgb(0x8E, 0x24, 0xAA),
+            4);
+        var number = new NumberAnnotation(
+            new PointD(330, 300),
+            1,
+            ArgbColor.FromRgb(0xFD, 0xD8, 0x35),
+            32);
         var text = new TextAnnotation(
             new PointD(60, 294),
             "Hallo ShotDesk",
             ArgbColor.White,
             32);
 
-        Annotation[] annotations = [arrow, rectangle, text];
+        Annotation[] annotations = [arrow, line, rectangle, ellipse, number, text];
         BitmapSource composed = AnnotationRenderer.Compose(backdrop, annotations);
         BitmapOperations.SavePng(composed, Path.Combine(outputDirectory, "komposition-annotiert.png"));
         byte[] pixels = ReadPbgra32Pixels(composed);
@@ -56,10 +70,33 @@ internal static class IntegrationTests
         Check.True(arrowPixel.R > 180 && arrowPixel.G < 120 && arrowPixel.B < 120,
             $"Pfeilschaft bei (180,120) muss rot sein, war aber {arrowPixel}.");
 
+        // Linie: Mittelpunkt muss blau sein und runde Enden besitzen.
+        Rgba linePixel = GetPixelFromBuffer(pixels, BackdropWidth, 535, 310);
+        Check.True(linePixel.B > 170 && linePixel.R < 110,
+            $"Linie bei (535,310) muss blau sein, war aber {linePixel}.");
+        int changedLineCapPixels = CountDifferentPixels(originalPixels, pixels, BackdropWidth, 462, 264, 16, 16);
+        Check.True(changedLineCapPixels > 20, $"Runde Linienkappe am Start muss sichtbar sein (geänderte Pixel: {changedLineCapPixels}).");
+
         // Rechteck: obere Kante (innerhalb der Rahmenstärke) muss grün sein.
         Rgba rectanglePixel = GetPixelFromBuffer(pixels, BackdropWidth, 450, 82);
         Check.True(rectanglePixel.G > 120 && rectanglePixel.G > rectanglePixel.R && rectanglePixel.G > rectanglePixel.B,
             $"Rechteckrahmen bei (450,82) muss grün sein, war aber {rectanglePixel}.");
+
+        // Ellipse: obere Kante muss violett sein, die Mitte bleibt ungefüllt.
+        Rgba ellipsePixel = GetPixelFromBuffer(pixels, BackdropWidth, 150, 222);
+        Check.True(ellipsePixel.R > 100 && ellipsePixel.B > 120 && ellipsePixel.G < 90,
+            $"Ellipsenrahmen bei (150,222) muss violett sein, war aber {ellipsePixel}.");
+        int ellipseCenterIndex = ((250 * BackdropWidth) + 150) * 4;
+        Check.True(
+            originalPixels.AsSpan(ellipseCenterIndex, 4).SequenceEqual(pixels.AsSpan(ellipseCenterIndex, 4)),
+            "Die Mitte der Ellipse darf nicht gefüllt werden.");
+
+        // Nummer: gelbe Plakette mit dunkler Ziffer.
+        Rgba numberPixel = GetPixelFromBuffer(pixels, BackdropWidth, 330, 282);
+        Check.True(numberPixel.R > 230 && numberPixel.G > 190 && numberPixel.B < 130,
+            $"Nummern-Plakette bei (330,282) muss gelb sein, war aber {numberPixel}.");
+        int changedNumberPixels = CountDifferentPixels(originalPixels, pixels, BackdropWidth, 318, 288, 24, 24);
+        Check.True(changedNumberPixels > 12, $"Die Ziffer im Kreis muss sichtbar sein (geänderte Pixel: {changedNumberPixels}).");
 
         // Text: Im erwarteten Bereich müssen viele Pixel gegenüber der Vorlage verändert sein.
         int changedTextPixels = CountDifferentPixels(originalPixels, pixels, BackdropWidth, 50, 286, 460, 78);
@@ -91,6 +128,9 @@ internal static class IntegrationTests
         Check.True(textBounds.Height > 30, $"Exakte Texthöhe muss gemessen werden (war {textBounds.Height:F1}).");
         Check.True(AnnotationRenderer.GetExactBounds(arrow).Contains(new PointD(180, 120)), "Pfeilbegrenzung muss den Schaft einschließen.");
         Check.Equal(rectangle.Rect, AnnotationRenderer.GetExactBounds(rectangle), "Rechteckbegrenzung muss den Modellgrenzen entsprechen.");
+        Check.Equal(line.VisualBounds, AnnotationRenderer.GetExactBounds(line), "Linienbegrenzung muss den Modellgrenzen entsprechen.");
+        Check.Equal(ellipse.Rect, AnnotationRenderer.GetExactBounds(ellipse), "Ellipsenbegrenzung muss den Modellgrenzen entsprechen.");
+        Check.Equal(number.VisualBounds, AnnotationRenderer.GetExactBounds(number), "Nummernbegrenzung muss der Plakettenbegrenzung entsprechen.");
     }
 
     public static void BitmapOperations_CropsAndSavesAtomicPng(string outputDirectory)

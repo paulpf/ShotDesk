@@ -399,6 +399,13 @@ public sealed class EditorView : Grid
             return;
         }
 
+        if (_activeTool == EditorTool.Number)
+        {
+            PlaceNumber(imagePoint);
+            e.Handled = true;
+            return;
+        }
+
         if (_activeTool == EditorTool.Select)
         {
             // Größengriffe der aktuellen Auswahl haben Vorrang vor der Trefferprüfung,
@@ -434,7 +441,7 @@ public sealed class EditorView : Grid
             return;
         }
 
-        // Pfeil oder Rechteck: Ziehgeste beginnen.
+        // Pfeil, Linie, Rechteck oder Ellipse: Ziehgeste beginnen.
         _interaction = InteractionMode.Drawing;
         _dragStart = imagePoint;
         _draftAnnotation = null;
@@ -690,7 +697,7 @@ public sealed class EditorView : Grid
         PointD end = current;
         if (constrain)
         {
-            end = _activeTool == EditorTool.Arrow
+            end = _activeTool is EditorTool.Arrow or EditorTool.Line
                 ? GeometryUtil.ConstrainAngle(_dragStart, current)
                 : GeometryUtil.ConstrainSquare(_dragStart, current);
             end = ClampToImage(end);
@@ -699,12 +706,37 @@ public sealed class EditorView : Grid
         return _activeTool switch
         {
             EditorTool.Arrow => new ArrowAnnotation(_dragStart, end, _currentColor, _currentStrokeThickness),
+            EditorTool.Line => new LineAnnotation(_dragStart, end, _currentColor, _currentStrokeThickness),
             EditorTool.Rectangle => new RectangleAnnotation(
+                RectD.FromPoints(_dragStart, end),
+                _currentColor,
+                _currentStrokeThickness),
+            EditorTool.Ellipse => new EllipseAnnotation(
                 RectD.FromPoints(_dragStart, end),
                 _currentColor,
                 _currentStrokeThickness),
             _ => null,
         };
+    }
+
+    /// <summary>
+    /// Setzt eine neue Nummern-Plakette an die angeklickte Stelle. Die Nummerierung
+    /// läuft fortlaufend weiter (höchste vorhandene Nummer + 1).
+    /// </summary>
+    private void PlaceNumber(PointD imagePoint)
+    {
+        int nextNumber = 1;
+        foreach (Annotation existing in _document.Annotations)
+        {
+            if (existing is NumberAnnotation number && number.Number >= nextNumber)
+            {
+                nextNumber = number.Number + 1;
+            }
+        }
+
+        var annotation = new NumberAnnotation(imagePoint, nextNumber, _currentColor, _currentFontSize);
+        _document.Add(annotation);
+        SelectedAnnotationId = annotation.Id;
     }
 
     private bool IsLargeEnough(Annotation annotation)
@@ -713,7 +745,9 @@ public sealed class EditorView : Grid
         return annotation switch
         {
             ArrowAnnotation arrow => arrow.Start.DistanceTo(arrow.End) >= threshold,
+            LineAnnotation line => line.Start.DistanceTo(line.End) >= threshold,
             RectangleAnnotation rect => rect.Rect.Width >= threshold && rect.Rect.Height >= threshold,
+            EllipseAnnotation ellipse => ellipse.Rect.Width >= threshold && ellipse.Rect.Height >= threshold,
             _ => false,
         };
     }
@@ -823,6 +857,18 @@ public sealed class EditorView : Grid
 
                 ArrowHead head = ArrowGeometry.ComputeHead(arrow.Start, arrow.End, arrow.StrokeThickness);
                 if (IsPointInTriangle(imagePoint, head.Tip, head.Left, head.Right, 1.5 / _zoom))
+                {
+                    return annotation;
+                }
+
+                continue;
+            }
+
+            if (annotation is LineAnnotation line)
+            {
+                double distance = ArrowGeometry.DistanceToSegment(imagePoint, line.Start, line.End);
+                double lineTolerance = Math.Max(tolerance, (line.StrokeThickness / 2) + (2 / _zoom));
+                if (distance <= lineTolerance)
                 {
                     return annotation;
                 }

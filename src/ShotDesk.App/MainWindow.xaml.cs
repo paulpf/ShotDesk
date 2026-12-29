@@ -1059,10 +1059,25 @@ public partial class MainWindow : Window
                 Color = _currentColor,
                 StrokeThickness = _currentStrokeThickness,
             },
+            LineAnnotation line => line with
+            {
+                Color = _currentColor,
+                StrokeThickness = _currentStrokeThickness,
+            },
             RectangleAnnotation rectangle => rectangle with
             {
                 Color = _currentColor,
                 StrokeThickness = _currentStrokeThickness,
+            },
+            EllipseAnnotation ellipse => ellipse with
+            {
+                Color = _currentColor,
+                StrokeThickness = _currentStrokeThickness,
+            },
+            NumberAnnotation number => number with
+            {
+                Color = _currentColor,
+                FontSize = _currentFontSize,
             },
             TextAnnotation text => text with
             {
@@ -1098,8 +1113,17 @@ public partial class MainWindow : Window
                 case ArrowAnnotation arrow:
                     SetCurrentStyle(arrow.Color, arrow.StrokeThickness, fontSize: null);
                     break;
+                case LineAnnotation line:
+                    SetCurrentStyle(line.Color, line.StrokeThickness, fontSize: null);
+                    break;
                 case RectangleAnnotation rectangle:
                     SetCurrentStyle(rectangle.Color, rectangle.StrokeThickness, fontSize: null);
+                    break;
+                case EllipseAnnotation ellipse:
+                    SetCurrentStyle(ellipse.Color, ellipse.StrokeThickness, fontSize: null);
+                    break;
+                case NumberAnnotation number:
+                    SetCurrentStyle(number.Color, strokeThickness: null, number.FontSize);
                     break;
                 case TextAnnotation text:
                     SetCurrentStyle(text.Color, strokeThickness: null, text.FontSize);

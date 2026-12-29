@@ -111,6 +111,16 @@ public readonly record struct ArgbColor(byte A, byte R, byte G, byte B)
 
     public static ArgbColor FromRgb(byte r, byte g, byte b) => new(255, r, g, b);
 
+    /// <summary>
+    /// Wählt eine gut lesbare Textfarbe (Weiß oder dunkles Schwarz) für die angegebene
+    /// Hintergrundfarbe. Die Entscheidung basiert auf der wahrgenommenen Helligkeit.
+    /// </summary>
+    public static ArgbColor GetContrastTextColor(ArgbColor background)
+    {
+        double luminance = (0.299 * background.R) + (0.587 * background.G) + (0.114 * background.B);
+        return luminance >= 160 ? Black : White;
+    }
+
     /// <summary>Liefert <c>#AARRGGBB</c> in Großbuchstaben.</summary>
     public string ToHex() => $"#{A:X2}{R:X2}{G:X2}{B:X2}";
 

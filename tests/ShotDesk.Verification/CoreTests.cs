@@ -263,6 +263,68 @@ internal static class CoreTests
             rectangle, ResizeHandle.BottomRight, new PointD(0, 0), bounds, constrain: true)!;
         Check.Equal(new RectD(0, 10, 20, 20), flippedSquare.Rect, "Quadrat-Rastung muss auch beim Überqueren der festen Ecke gelten.");
 
+        // Linie: Griffe an Start und Ende, Umschalt-Rastung und Begrenzung.
+        var line = new LineAnnotation(new PointD(30, 40), new PointD(120, 100), color, 5);
+        Check.Equal(2, AnnotationResize.GetHandles(line).Count, "Eine Linie muss zwei Endpunkt-Griffe besitzen.");
+        Check.True(AnnotationResize.TryGetHandlePosition(line, ResizeHandle.Start, out PointD lineStart) && lineStart == line.Start,
+            "Start-Griff der Linie muss am Startpunkt liegen.");
+        Check.True(AnnotationResize.TryGetHandlePosition(line, ResizeHandle.End, out PointD lineEnd) && lineEnd == line.End,
+            "End-Griff der Linie muss am Endpunkt liegen.");
+        Check.False(AnnotationResize.TryGetHandlePosition(line, ResizeHandle.TopLeft, out _),
+            "Eine Linie besitzt keine Eck-Griffe.");
+
+        var resizedLine = (LineAnnotation)AnnotationResize.Resize(line, ResizeHandle.End, new PointD(180, 130), bounds, constrain: false)!;
+        Check.Equal(line.Id, resizedLine.Id, "Größenänderung muss die Identität der Linie erhalten.");
+        Check.Equal(line.Start, resizedLine.Start, "Der Startpunkt der Linie muss fixiert bleiben.");
+        Check.Equal(new PointD(180, 130), resizedLine.End, "Der Endpunkt der Linie muss dem Zeiger folgen.");
+        Check.Equal(line.Color, resizedLine.Color, "Die Farbe der Linie muss erhalten bleiben.");
+        Check.Equal(line.StrokeThickness, resizedLine.StrokeThickness, "Die Linienstärke muss erhalten bleiben.");
+
+        var movedLineStart = (LineAnnotation)AnnotationResize.Resize(line, ResizeHandle.Start, new PointD(5, 5), bounds, constrain: false)!;
+        Check.Equal(new PointD(5, 5), movedLineStart.Start, "Der Startpunkt der Linie muss dem Zeiger folgen.");
+        Check.Equal(line.End, movedLineStart.End, "Der Endpunkt der Linie muss fixiert bleiben.");
+
+        var horizontalLine = (LineAnnotation)AnnotationResize.Resize(line, ResizeHandle.End, new PointD(180, 45), bounds, constrain: true)!;
+        Check.Equal(new PointD(180, 40), horizontalLine.End, "Umschalt muss die Linie auf die Waagerechte rasten.");
+
+        var clampedLine = (LineAnnotation)AnnotationResize.Resize(line, ResizeHandle.End, new PointD(500, -80), bounds, constrain: false)!;
+        Check.Equal(new PointD(200, 0), clampedLine.End, "Der Endpunkt der Linie muss auf die Bildgrenzen begrenzt werden.");
+        Check.True(AnnotationResize.Resize(line, ResizeHandle.TopLeft, new PointD(50, 50), bounds, false) is null,
+            "Unpassender Griff muss für Linien null liefern.");
+
+        // Ellipse: vier Eck-Griffe, gegenüberliegende Ecke bleibt fixiert.
+        var ellipse = new EllipseAnnotation(new RectD(20, 30, 60, 40), color, 3);
+        Check.Equal(4, AnnotationResize.GetHandles(ellipse).Count, "Eine Ellipse muss vier Eck-Griffe besitzen.");
+        Check.True(AnnotationResize.TryGetHandlePosition(ellipse, ResizeHandle.TopRight, out PointD ellipseTopRight) && ellipseTopRight == new PointD(80, 30),
+            "TopRight der Ellipse muss an der rechten oberen Ecke liegen.");
+        Check.False(AnnotationResize.TryGetHandlePosition(ellipse, ResizeHandle.Start, out _),
+            "Eine Ellipse besitzt keine Strecken-Griffe.");
+
+        var largerEllipse = (EllipseAnnotation)AnnotationResize.Resize(
+            ellipse, ResizeHandle.BottomRight, new PointD(150, 90), bounds, constrain: false)!;
+        Check.Equal(ellipse.Id, largerEllipse.Id, "Größenänderung muss die Identität der Ellipse erhalten.");
+        Check.Equal(new RectD(20, 30, 130, 60), largerEllipse.Rect, "BottomRight muss die Ellipse von links oben aus ändern.");
+        Check.Equal(ellipse.Color, largerEllipse.Color, "Die Farbe der Ellipse muss erhalten bleiben.");
+        Check.Equal(ellipse.StrokeThickness, largerEllipse.StrokeThickness, "Die Linienstärke der Ellipse muss erhalten bleiben.");
+
+        var shiftedEllipse = (EllipseAnnotation)AnnotationResize.Resize(
+            ellipse, ResizeHandle.TopLeft, new PointD(5, 10), bounds, constrain: false)!;
+        Check.Equal(new RectD(5, 10, 75, 60), shiftedEllipse.Rect, "TopLeft muss die Ellipse von rechts unten aus ändern.");
+
+        var circular = (EllipseAnnotation)AnnotationResize.Resize(
+            ellipse, ResizeHandle.BottomRight, new PointD(150, 60), new RectD(0, 0, 300, 300), constrain: true)!;
+        Check.Equal(new RectD(20, 30, 130, 130), circular.Rect, "Umschalt muss aus der Ellipse einen Kreis erzeugen.");
+        Check.True(AnnotationResize.Resize(ellipse, ResizeHandle.End, new PointD(50, 50), bounds, false) is null,
+            "Strecken-Griff darf für Ellipsen null liefern.");
+
+        // Nummern-Plaketten und Text skalieren nicht über Griffe.
+        var number = new NumberAnnotation(new PointD(50, 50), 1, color, 24);
+        Check.Equal(0, AnnotationResize.GetHandles(number).Count, "Nummern-Plaketten dürfen keine Größengriffe besitzen.");
+        Check.False(AnnotationResize.TryGetHandlePosition(number, ResizeHandle.TopLeft, out _),
+            "Nummern-Plaketten dürfen keine Griffposition liefern.");
+        Check.True(AnnotationResize.Resize(number, ResizeHandle.TopLeft, new PointD(50, 50), bounds, false) is null,
+            "Nummern-Plaketten dürfen nicht über Griffe skaliert werden.");
+
         // Nicht unterstützte Fälle.
         Check.True(AnnotationResize.Resize(text, ResizeHandle.TopLeft, new PointD(50, 50), bounds, false) is null,
             "Text darf nicht skaliert werden.");
@@ -275,5 +337,55 @@ internal static class CoreTests
         Check.True(AnnotationResize.Resize(arrow, ResizeHandle.End, new PointD(50, 50), RectD.Empty, false) is null,
             "Ohne gültige Bildgrenzen muss null geliefert werden.");
         Check.Throws<ArgumentNullException>(() => AnnotationResize.GetHandles(null!), "Null-Annotation muss abgelehnt werden.");
+    }
+
+    public static void LineEllipseAndNumber_ComputeBoundsAndTranslate()
+    {
+        var color = ArgbColor.FromRgb(0xE5, 0x39, 0x35);
+
+        // Linie: Begrenzung inklusive Strichstärke, auch bei achsenparallelen Linien.
+        var diagonal = new LineAnnotation(new PointD(10, 20), new PointD(110, 80), color, 4);
+        Check.Equal(new RectD(8, 18, 104, 64), diagonal.VisualBounds, "Diagonale Linie muss die halbe Strichstärke einschließen.");
+        var horizontal = new LineAnnotation(new PointD(10, 50), new PointD(100, 50), color, 4);
+        Check.Equal(new RectD(8, 48, 94, 4), horizontal.VisualBounds, "Waagerechte Linie muss ihre Strichstärke als Höhe behalten.");
+
+        var movedLine = (LineAnnotation)diagonal.Translate(5, -10);
+        Check.Equal(diagonal.Id, movedLine.Id, "Verschieben darf die Identität der Linie nicht ändern.");
+        Check.Equal(new PointD(15, 10), movedLine.Start, "Linienstart muss verschoben werden.");
+        Check.Equal(new PointD(115, 70), movedLine.End, "Linienende muss verschoben werden.");
+
+        // Ellipse: Begrenzung ist das umschließende Rechteck; Verschieben erhält die Größe.
+        var ellipse = new EllipseAnnotation(new RectD(20, 30, 100, 60), color, 3);
+        Check.Equal(ellipse.Rect, ellipse.VisualBounds, "Ellipsenbegrenzung muss dem Rechteck entsprechen.");
+        var movedEllipse = (EllipseAnnotation)ellipse.Translate(-5, 15);
+        Check.Equal(ellipse.Id, movedEllipse.Id, "Verschieben darf die Identität der Ellipse nicht ändern.");
+        Check.Equal(new RectD(15, 45, 100, 60), movedEllipse.Rect, "Ellipse muss verschoben werden und ihre Größe behalten.");
+
+        // Nummern-Plakette: Durchmesser wächst mit Schriftgröße und Stellenzahl.
+        Check.Equal(NumberBadgeGeometry.MinimumDiameter, NumberBadgeGeometry.GetDiameter(8, 1), "Kleine Schriftgrößen müssen den Mindestdurchmesser erhalten.");
+        Check.Near(36, NumberBadgeGeometry.GetDiameter(24, 9), 1e-9, "Einstellige Nummern erhalten den Faktor 1,5.");
+        Check.Near(44.4, NumberBadgeGeometry.GetDiameter(24, 10), 1e-9, "Zweistellige Nummern erhalten mehr Platz.");
+        Check.Near(52.8, NumberBadgeGeometry.GetDiameter(24, 100), 1e-9, "Dreistellige Nummern erhalten noch mehr Platz.");
+        Check.Equal(new RectD(76, 76, 48, 48), NumberBadgeGeometry.GetBounds(new PointD(100, 100), 32, 1),
+            "Plakettenbegrenzung muss um den Mittelpunkt zentriert sein.");
+        Check.Equal(new RectD(76, 76, 48, 48), new NumberAnnotation(new PointD(100, 100), 1, color, 32).VisualBounds,
+            "VisualBounds der Nummer muss der Plakettenbegrenzung entsprechen.");
+
+        var number = new NumberAnnotation(new PointD(100, 100), 7, color, 32);
+        var movedNumber = (NumberAnnotation)number.Translate(4, -6);
+        Check.Equal(number.Id, movedNumber.Id, "Verschieben darf die Identität der Nummer nicht ändern.");
+        Check.Equal(new PointD(104, 94), movedNumber.Center, "Mittelpunkt der Nummer muss verschoben werden.");
+        Check.Equal(number.Number, movedNumber.Number, "Nummer muss erhalten bleiben.");
+        Check.Equal(number.FontSize, movedNumber.FontSize, "Schriftgröße muss erhalten bleiben.");
+        Check.Throws<ArgumentOutOfRangeException>(() => new NumberAnnotation(new PointD(0, 0), 0, color, 24),
+            "Nummern müssen mindestens 1 sein.");
+        Check.Throws<ArgumentOutOfRangeException>(() => new NumberAnnotation(new PointD(0, 0), 1, color, 0),
+            "Die Schriftgröße muss positiv sein.");
+
+        // Kontrastfarbe für den Schriftzug im Kreis.
+        Check.Equal(ArgbColor.White, ArgbColor.GetContrastTextColor(ArgbColor.FromRgb(0xE5, 0x39, 0x35)), "Auf Rot muss weiße Schrift verwendet werden.");
+        Check.Equal(ArgbColor.White, ArgbColor.GetContrastTextColor(ArgbColor.Black), "Auf Schwarz muss weiße Schrift verwendet werden.");
+        Check.Equal(ArgbColor.Black, ArgbColor.GetContrastTextColor(ArgbColor.White), "Auf Weiß muss dunkle Schrift verwendet werden.");
+        Check.Equal(ArgbColor.Black, ArgbColor.GetContrastTextColor(ArgbColor.FromRgb(0xFD, 0xD8, 0x35)), "Auf Gelb muss dunkle Schrift verwendet werden.");
     }
 }

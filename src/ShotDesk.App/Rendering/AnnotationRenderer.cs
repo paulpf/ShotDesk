@@ -42,8 +42,17 @@ public static class AnnotationRenderer
             case ArrowAnnotation arrow:
                 DrawArrow(dc, arrow, scale);
                 break;
+            case LineAnnotation line:
+                DrawLine(dc, line, scale);
+                break;
             case RectangleAnnotation rectangle:
                 DrawRectangle(dc, rectangle, scale);
+                break;
+            case EllipseAnnotation ellipse:
+                DrawEllipse(dc, ellipse, scale);
+                break;
+            case NumberAnnotation number:
+                DrawNumber(dc, number, scale, pixelsPerDip);
                 break;
             case TextAnnotation text:
                 DrawText(dc, text, scale, pixelsPerDip);
@@ -65,8 +74,14 @@ public static class AnnotationRenderer
         {
             case ArrowAnnotation arrow:
                 return ArrowGeometry.GetBounds(arrow.Start, arrow.End, arrow.StrokeThickness);
+            case LineAnnotation line:
+                return LineAnnotationGeometry.GetBounds(line.Start, line.End, line.StrokeThickness);
             case RectangleAnnotation rectangle:
                 return rectangle.Rect;
+            case EllipseAnnotation ellipse:
+                return ellipse.Rect;
+            case NumberAnnotation number:
+                return NumberBadgeGeometry.GetBounds(number.Center, number.FontSize, number.Number);
             case TextAnnotation text:
                 FormattedText formatted = CreateFormattedText(text, scale: 1.0, pixelsPerDip: 1.0);
                 return new RectD(text.Position.X, text.Position.Y, Math.Max(1, formatted.WidthIncludingTrailingWhitespace), Math.Max(1, formatted.Height));
@@ -89,6 +104,30 @@ public static class AnnotationRenderer
             TextTypeface,
             text.FontSize * scale,
             ToBrush(text.Color),
+            pixelsPerDip)
+        {
+            Trimming = TextTrimming.None,
+        };
+    }
+
+    /// <summary>
+    /// Erstellt den Schriftzug einer Nummern-Plakette. Die Schriftgröße ist gegenüber der
+    /// Annotationsgröße leicht verkleinert, damit die Ziffern sicher in den Kreis passen.
+    /// </summary>
+    public static FormattedText CreateNumberText(NumberAnnotation number, double scale, double pixelsPerDip)
+    {
+        ArgumentNullException.ThrowIfNull(number);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(scale);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(pixelsPerDip);
+
+        string label = number.Number.ToString(CultureInfo.InvariantCulture);
+        return new FormattedText(
+            label,
+            CultureInfo.CurrentUICulture,
+            FlowDirection.LeftToRight,
+            TextTypeface,
+            number.FontSize * 0.9 * scale,
+            ToBrush(ArgbColor.GetContrastTextColor(number.Color)),
             pixelsPerDip)
         {
             Trimming = TextTrimming.None,
@@ -140,6 +179,19 @@ public static class AnnotationRenderer
         dc.DrawGeometry(brush, null, triangle);
     }
 
+    private static void DrawLine(DrawingContext dc, LineAnnotation line, double scale)
+    {
+        var pen = new Pen(ToBrush(line.Color), Math.Max(0.6, line.StrokeThickness * scale))
+        {
+            StartLineCap = PenLineCap.Round,
+            EndLineCap = PenLineCap.Round,
+            DashCap = PenLineCap.Round,
+            LineJoin = PenLineJoin.Round,
+        };
+        pen.Freeze();
+        dc.DrawLine(pen, ScalePoint(line.Start, scale), ScalePoint(line.End, scale));
+    }
+
     private static void DrawRectangle(DrawingContext dc, RectangleAnnotation rectangle, double scale)
     {
         RectD rect = rectangle.Rect;
@@ -169,6 +221,41 @@ public static class AnnotationRenderer
             width * scale,
             height * scale);
         dc.DrawRectangle(null, pen, drawRect);
+    }
+
+    private static void DrawEllipse(DrawingContext dc, EllipseAnnotation ellipse, double scale)
+    {
+        RectD rect = ellipse.Rect;
+        if (rect.Width <= 0 || rect.Height <= 0)
+        {
+            return;
+        }
+
+        // Wie beim Rechteck liegt die Kontur vollständig innerhalb der Modellgrenzen.
+        double thicknessInImage = Math.Min(ellipse.StrokeThickness, Math.Min(rect.Width, rect.Height));
+        var pen = new Pen(ToBrush(ellipse.Color), Math.Max(0.6, thicknessInImage * scale));
+        pen.Freeze();
+
+        double radiusX = Math.Max(0, (rect.Width - thicknessInImage) / 2) * scale;
+        double radiusY = Math.Max(0, (rect.Height - thicknessInImage) / 2) * scale;
+        var center = new Point(
+            (rect.X + (rect.Width / 2)) * scale,
+            (rect.Y + (rect.Height / 2)) * scale);
+        dc.DrawEllipse(null, pen, center, radiusX, radiusY);
+    }
+
+    private static void DrawNumber(DrawingContext dc, NumberAnnotation number, double scale, double pixelsPerDip)
+    {
+        double radius = NumberBadgeGeometry.GetDiameter(number.FontSize, number.Number) / 2 * scale;
+        var center = ScalePoint(number.Center, scale);
+        dc.DrawEllipse(ToBrush(number.Color), null, center, radius, radius);
+
+        FormattedText formatted = CreateNumberText(number, scale, pixelsPerDip);
+        double textSize = number.FontSize * 0.9 * scale;
+        // Ziffern werden optisch über ihre Versalhöhe zentriert, nicht über die Zeilenhöhe.
+        double x = center.X - (formatted.Width / 2);
+        double y = center.Y - (formatted.Baseline - (textSize * 0.36));
+        dc.DrawText(formatted, new Point(x, y));
     }
 
     private static void DrawText(DrawingContext dc, TextAnnotation text, double scale, double pixelsPerDip)

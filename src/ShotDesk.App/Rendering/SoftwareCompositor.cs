@@ -81,8 +81,17 @@ internal static class SoftwareCompositor
             case ArrowAnnotation arrow:
                 RasterizeArrow(pixels, width, height, arrow);
                 break;
+            case LineAnnotation line:
+                RasterizeLine(pixels, width, height, line);
+                break;
             case RectangleAnnotation rectangle:
                 RasterizeRectangle(pixels, width, height, rectangle);
+                break;
+            case EllipseAnnotation ellipse:
+                RasterizeEllipse(pixels, width, height, ellipse);
+                break;
+            case NumberAnnotation number:
+                RasterizeNumber(pixels, width, height, number);
                 break;
             case TextAnnotation text:
                 RasterizeText(pixels, width, height, text);
@@ -172,6 +181,91 @@ internal static class SoftwareCompositor
         RasterizeContours(pixels, width, height, contours, useNonzero: true, ShapeVerticalSamples, rectangle.Color);
     }
 
+    private static void RasterizeLine(byte[] pixels, int width, int height, LineAnnotation line)
+    {
+        double dx = line.End.X - line.Start.X;
+        double dy = line.End.Y - line.Start.Y;
+        double length = Math.Sqrt((dx * dx) + (dy * dy));
+        double radius = line.StrokeThickness / 2;
+        if (!double.IsFinite(length) || radius <= 0)
+        {
+            return;
+        }
+
+        // Die Linie ist die Vereinigung zweier runder Endkappen und eines verbindenden
+        // Rechtecks; gleichsinnige Konturen werden von der Nonzero-Regel vereinigt.
+        var contours = new List<PointD[]>
+        {
+            NormalizeOrientation(BuildEllipseContour(line.Start, radius, radius)),
+        };
+
+        if (length >= 1e-6)
+        {
+            double nx = -(dy / length) * radius;
+            double ny = (dx / length) * radius;
+            PointD[] body = NormalizeOrientation(
+            [
+                new PointD(line.Start.X + nx, line.Start.Y + ny),
+                new PointD(line.End.X + nx, line.End.Y + ny),
+                new PointD(line.End.X - nx, line.End.Y - ny),
+                new PointD(line.Start.X - nx, line.Start.Y - ny),
+            ]);
+            contours.Add(body);
+            contours.Add(NormalizeOrientation(BuildEllipseContour(line.End, radius, radius)));
+        }
+
+        RasterizeContours(pixels, width, height, contours, useNonzero: true, ShapeVerticalSamples, line.Color);
+    }
+
+    private static void RasterizeEllipse(byte[] pixels, int width, int height, EllipseAnnotation ellipse)
+    {
+        RectD rect = ellipse.Rect;
+        if (rect.Width <= 0 || rect.Height <= 0)
+        {
+            return;
+        }
+
+        double thickness = Math.Min(ellipse.StrokeThickness, Math.Min(rect.Width, rect.Height));
+        if (thickness <= 0)
+        {
+            return;
+        }
+
+        var center = new PointD(rect.X + (rect.Width / 2), rect.Y + (rect.Height / 2));
+        PointD[] outer = NormalizeOrientation(BuildEllipseContour(center, rect.Width / 2, rect.Height / 2));
+        var contours = new List<PointD[]> { outer };
+
+        double innerRadiusX = (rect.Width / 2) - thickness;
+        double innerRadiusY = (rect.Height / 2) - thickness;
+        if (innerRadiusX > 0 && innerRadiusY > 0)
+        {
+            // Innenkontur entgegengesetzt orientieren, damit sie als Loch wirkt.
+            PointD[] inner = NormalizeOrientation(BuildEllipseContour(center, innerRadiusX, innerRadiusY));
+            Array.Reverse(inner);
+            contours.Add(inner);
+        }
+
+        RasterizeContours(pixels, width, height, contours, useNonzero: true, ShapeVerticalSamples, ellipse.Color);
+    }
+
+    private static void RasterizeNumber(byte[] pixels, int width, int height, NumberAnnotation number)
+    {
+        double radius = NumberBadgeGeometry.GetDiameter(number.FontSize, number.Number) / 2;
+        if (radius <= 0)
+        {
+            return;
+        }
+
+        PointD[] circle = NormalizeOrientation(BuildEllipseContour(number.Center, radius, radius));
+        RasterizeContours(pixels, width, height, [circle], useNonzero: true, ShapeVerticalSamples, number.Color);
+
+        FormattedText formatted = AnnotationRenderer.CreateNumberText(number, scale: 1.0, pixelsPerDip: 1.0);
+        double textSize = number.FontSize * 0.9;
+        double x = number.Center.X - (formatted.Width / 2);
+        double y = number.Center.Y - (formatted.Baseline - (textSize * 0.36));
+        RasterizeFormattedText(pixels, width, height, formatted, x, y, ArgbColor.GetContrastTextColor(number.Color));
+    }
+
     private static void RasterizeText(byte[] pixels, int width, int height, TextAnnotation text)
     {
         if (string.IsNullOrEmpty(text.Text))
@@ -180,7 +274,23 @@ internal static class SoftwareCompositor
         }
 
         FormattedText formatted = AnnotationRenderer.CreateFormattedText(text, scale: 1.0, pixelsPerDip: 1.0);
-        Geometry geometry = formatted.BuildGeometry(new Point(text.Position.X, text.Position.Y));
+        RasterizeFormattedText(pixels, width, height, formatted, text.Position.X, text.Position.Y, text.Color);
+    }
+
+    /// <summary>
+    /// Rastert den Umriss eines <see cref="FormattedText"/>-Objekts an der angegebenen
+    /// Position in Bildpixeln. Die Schriftmetriken entsprechen exakt der Vorschau.
+    /// </summary>
+    private static void RasterizeFormattedText(
+        byte[] pixels,
+        int width,
+        int height,
+        FormattedText formatted,
+        double originX,
+        double originY,
+        ArgbColor color)
+    {
+        Geometry geometry = formatted.BuildGeometry(new Point(originX, originY));
         if (geometry is null || geometry.IsEmpty())
         {
             return;
@@ -228,7 +338,23 @@ internal static class SoftwareCompositor
             contours,
             useNonzero: flattened.FillRule == FillRule.Nonzero,
             TextVerticalSamples,
-            text.Color);
+            color);
+    }
+
+    /// <summary>Nähert eine Ellipse durch ein gleichmäßig verteiltes Vieleck an.</summary>
+    private static PointD[] BuildEllipseContour(PointD center, double radiusX, double radiusY)
+    {
+        int segments = Math.Clamp((int)Math.Ceiling(Math.Max(radiusX, radiusY) * 0.8), 24, 192);
+        var points = new PointD[segments];
+        for (int i = 0; i < segments; i++)
+        {
+            double angle = 2 * Math.PI * i / segments;
+            points[i] = new PointD(
+                center.X + (Math.Cos(angle) * radiusX),
+                center.Y + (Math.Sin(angle) * radiusY));
+        }
+
+        return points;
     }
 
     /// <summary>

@@ -74,6 +74,49 @@ public static class ArrowGeometry
     }
 }
 
+/// <summary>Berechnungen rund um gerade Linien ohne Pfeilspitze.</summary>
+public static class LineAnnotationGeometry
+{
+    /// <summary>Begrenzung der Linie inklusive halber Strichstärke (runde Enden).</summary>
+    public static RectD GetBounds(PointD start, PointD end, double strokeThickness)
+    {
+        double padding = double.IsFinite(strokeThickness) ? Math.Max(0, strokeThickness) / 2 : 0;
+        double minX = Math.Min(start.X, end.X);
+        double minY = Math.Min(start.Y, end.Y);
+        double maxX = Math.Max(start.X, end.X);
+        double maxY = Math.Max(start.Y, end.Y);
+        return new RectD(
+            minX - padding,
+            minY - padding,
+            (maxX - minX) + (2 * padding),
+            (maxY - minY) + (2 * padding));
+    }
+}
+
+/// <summary>Größe und Begrenzung der runden Nummern-Plakette.</summary>
+public static class NumberBadgeGeometry
+{
+    /// <summary>Kleinstdurchmesser, damit auch kleine Schriftgrößen eine lesbare Plakette erhalten.</summary>
+    public const double MinimumDiameter = 20;
+
+    /// <summary>
+    /// Durchmesser der Plakette in Bildpixeln. Mehrstellige Nummern erhalten etwas mehr
+    /// Platz, damit die Ziffern vollständig innerhalb des Kreises bleiben.
+    /// </summary>
+    public static double GetDiameter(double fontSize, int number)
+    {
+        double factor = number >= 100 ? 2.2 : number >= 10 ? 1.85 : 1.5;
+        return Math.Max(MinimumDiameter, fontSize * factor);
+    }
+
+    /// <summary>Quadratische Begrenzung der Plakette um ihren Mittelpunkt in Bildpixeln.</summary>
+    public static RectD GetBounds(PointD center, double fontSize, int number)
+    {
+        double radius = GetDiameter(fontSize, number) / 2;
+        return new RectD(center.X - radius, center.Y - radius, radius * 2, radius * 2);
+    }
+}
+
 /// <summary>Hilfsfunktionen für eingeschränkte Zeichnungen (Shift-Taste).</summary>
 public static class GeometryUtil
 {
