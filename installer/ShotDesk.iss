@@ -1,10 +1,10 @@
 ; Inno Setup-Skript für den ShotDesk-Installer.
-; Build: ISCC.exe installer\ShotDesk.iss /DAppVersion=0.1.0
+; Build: ISCC.exe installer\ShotDesk.iss /DAppVersion=0.2.0
 ; Der Quellordner (artifacts\publish\win-x64) wird von build.ps1 erzeugt und enthält
 ; die selbstständige Single-File-Anwendung (keine .NET-Installation erforderlich).
 
 #ifndef AppVersion
-  #define AppVersion "0.1.0"
+  #define AppVersion "0.2.0"
 #endif
 
 #define AppName "ShotDesk"

@@ -1,19 +1,23 @@
 # Architektur und Designentscheidungen
 
-Dieses Dokument beschreibt den Aufbau von ShotDesk 0.1, die wichtigsten
+Dieses Dokument beschreibt den Aufbau von ShotDesk 0.2, die wichtigsten
 Entscheidungen und die Stellen, an denen Erweiterungen ansetzen.
 
 ## Überblick
 
 ```
 ┌────────────────────────── ShotDesk.App (WPF, net10.0-windows) ──────────────────────────┐
-│  App.xaml(.cs)            Theme, Einzelinstanz, globaler Fehlerhandler                    │
-│  MainWindow.xaml(.cs)     Fenster, Werkzeugleiste, Aufnahmeablauf, Speichern, Hotkey      │
+│  App.xaml(.cs)            Theme, Einzelinstanz, Laden der Einstellungen, Fehlerhandler    │
+│  MainWindow.xaml(.cs)     Fenster, Werkzeugleiste, Aufnahmeablauf, Speichern, Hotkey,     │
+│                           Persistenz der Einstellungen                                    │
+│  SettingsWindow.xaml(.cs) Hotkey-Dialog mit Modifikatoren, Tastenliste und Validierung    │
 │                                                                                           │
-│  Capture/                 CaptureOverlayWindow + CaptureOverlayView (Bereichsauswahl)     │
+│  Capture/                 CaptureOverlayWindow (Bereichs-/Fensterauswahl),                 │
+│                           CaptureOverlayView, WindowCaptureOverlayView, CountdownWindow   │
 │  Editor/                  EditorView (Vorschau, Gesten, Textfeld, Auswahl)                 │
 │  Rendering/               AnnotationRenderer (Vorschau) + SoftwareCompositor (Export)     │
-│  Services/                ScreenCapturer, BitmapOperations, ClipboardService, NativeMethods│
+│  Services/                ScreenCapturer, WindowCaptureService, BitmapOperations,          │
+│                           ClipboardService, SettingsStore, NativeMethods                   │
 └───────────────┬───────────────────────────────────────────────────────────────────────────┘
                 │ Projektreferenz
 ┌───────────────▼───────────── ShotDesk.Core (net10.0, plattformunabhängig) ───────────────┐
@@ -22,26 +26,87 @@ Entscheidungen und die Stellen, an denen Erweiterungen ansetzen.
 │  ArrowGeometry / GeometryUtil   Pfeilspitze, Abstand, Winkel-/Quadratrastung              │
 │  PixelRect                      Auswahl → ganzzahlige Bildpixel                            │
 │  AnnotationDocument             Annotationen + Undo/Redo-Historie                          │
+│  HotkeyGesture / HotkeyCatalog  Hotkey-Modell, Tasten-Katalog, Anzeige                    │
+│  AppSettings / CaptureTarget    Persistentes Einstellungsmodell mit Normalize()           │
 └───────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-`ShotDesk.Core` enthält keine WPF- und keine Dateisystem-Abhängigkeiten. Alle
-Geometrie, Farb- und Historienlogik ist dadurch ohne Oberfläche testbar.
+`ShotDesk.Core` enthält keine WPF-, Dateisystem- oder P/Invoke-Abhängigkeiten. Alle
+Geometrie-, Hotkey-, Einstellungs- und Historienlogik ist dadurch ohne Oberfläche testbar.
 
 ## Datenfluss
 
 ### Aufnahme
 1. `MainWindow.StartCaptureAsync` übernimmt eine offene Texteingabe und fragt bei
-   ungespeicherten Änderungen nach.
+   ungespeicherten Änderungen nach. Aufnahmemodus (`CaptureTarget`) und Verzögerung
+   stammen aus dem aktuellen UI-Zustand.
 2. Das Hauptfenster wird ausgeblendet und kurz gewartet, damit der Fenstermanager es
-   vom Desktop entfernt hat. Anschließend nimmt `ScreenCapturer.CaptureVirtualScreen`
-   den gesamten virtuellen Desktop per GDI-`BitBlt` auf.
-3. `CaptureOverlayWindow` zeigt den eingefrorenen Desktop randlos und oberhalb aller
-   Fenster. `CaptureOverlayView` berechnet die Auswahl in Ansichtseinheiten und
-   rechnet sie über `PixelRect.FromSelection` in physische Bildpixel um.
-4. Nach der Auswahl schneidet `BitmapOperations.Crop` den Bereich zu. Das Hauptfenster
-   wird wieder angezeigt; erst danach lädt `LoadScreenshot` das Bild in den Editor,
-   damit die sichtbare Viewport-Größe für „Einpassen“ bereits feststeht.
+   vom Desktop entfernt hat. Bei einer Verzögerung > 0 zeigt `RunCountdownAsync` ein
+   oberstes `CountdownWindow`, das die Restsekunden herunterzählt. Ablauf meldet
+   `Completed`, Esc, „Abbrechen“ oder Schließen melden `Cancelled`; das Fenster schließt
+   sich in beiden Fällen selbst, bevor der Aufrufer fortfährt. Nach Ablauf wird kurz
+   gewartet, damit das Countdown-Fenster nicht mehr auf dem Desktop liegt.
+3. Anschließend nimmt `ScreenCapturer.CaptureVirtualScreen` den gesamten virtuellen
+   Desktop per GDI-`BitBlt` (`SRCCOPY | CAPTUREBLT`) auf und normalisiert das Ergebnis
+   zu deckendem `Pbgra32`.
+4. `CaptureOverlayWindow.Create` wählt die Auswahlansicht passend zum Modus:
+   - **Bereich:** `CaptureOverlayView` berechnet die Auswahl in Ansichtseinheiten und
+     rechnet sie über `PixelRect.FromSelection` in physische Bildpixel um.
+   - **Fenster:** `WindowCaptureService.GetCapturableWindows` liefert die sichtbaren
+     Top-Level-Fenster in Z-Reihenfolge; `WindowCaptureOverlayView` hebt das Fenster
+     unter dem Mauszeiger hervor und liefert beim Klick dessen sichtbares Pixelrechteck
+     relativ zum Standbild.
+5. Nach der Auswahl schneidet `BitmapOperations.Crop` den Bereich aus dem Standbild zu.
+   Das Hauptfenster wird wieder angezeigt; erst danach lädt `LoadScreenshot` das Bild in
+   den Editor, damit die sichtbare Viewport-Größe für „Einpassen“ bereits feststeht.
+
+#### Fensterliste und Grenzen
+- `WindowCaptureService` enumeriert mit `EnumWindows`. Die Reihenfolge entspricht der
+  Z-Reihenfolge (oberstes Fenster zuerst); `HitTest` liefert den ersten Treffer, sodass
+  bei Überlappung das sichtbar oberste Fenster gewinnt.
+- Ausgeschlossen werden: eigene Prozessfenster (`GetWindowThreadProcessId`),
+  unsichtbare (`IsWindowVisible`), minimierte (`IsIconic`), per DWM ausgeblendete
+  Fenster (`DWMWA_CLOAKED`, z. B. andere virtuelle Desktops oder ausgesetzte UWP-Apps)
+  sowie Shell-Klassen (Desktop, Taskleiste, Startmenü, Task-Ansicht, Infobereich).
+- Die sichtbaren Grenzen kommen aus `DwmGetWindowAttribute(DWMWA_EXTENDED_FRAME_BOUNDS)`
+  und fallen bei Fehlern oder älteren Systemen auf `GetWindowRect` zurück. Anschließend
+  schneidet `ClipToBounds` die Grenzen auf den virtuellen Desktop zu; vollständig
+  außerhalb liegende Fenster entfallen.
+- `HitTest` behandelt linke/obere Kante inklusiv und rechte/untere Kante exklusiv
+  (`X ≤ x < X + Breite`), damit direkt benachbarte Fenster eindeutig bleiben.
+- Die Ansicht rechnet DIP-Koordinaten über das Verhältnis von `ActualWidth`/`ActualHeight`
+  zu Standbildpixeln und addiert den Ursprung des virtuellen Desktops. Dadurch
+  funktionieren negative Monitorursprünge und skalierte Darstellungen, und die Auswahl
+  wird unabhängig von der Darstellung immer in Standbildpixeln gemeldet.
+
+### Einstellungen und Hotkey
+- `SettingsStore.CreateDefault()` verwendet `%APPDATA%\ShotDesk\settings.json`.
+  `App.OnStartup` lädt die Datei, bevor `MainWindow` erzeugt wird, und übergibt
+  `AppSettings`, Store und optionale Warnung.
+- Das JSON hat ein flaches, versionsbehaftetes DTO (`SchemaVersion = 1`) mit nullbaren
+  Feldern. Fehlende Felder werden mit Standardwerten kombiniert; `AppSettings.Normalize`
+  erzwingt anschließend für jeden Wert einen gültigen Zustand. Beschädigte, leere oder
+  aus einer neueren Version stammende Dateien ergeben Standardwerte plus Warnung, die
+  beim Start in der Statusleiste erscheint (sofern nicht bereits ein Hotkey-Konflikt
+  gemeldet wird).
+- Gespeichert wird atomar: JSON in eine temporäre Datei im Zielordner schreiben,
+  `Flush(flushToDisk: true)` und `File.Move(..., overwrite: true)`. Lese- und
+  Schreibfehler werden als `SettingsLoadResult`/`SettingsSaveResult` gemeldet statt
+  geworfen; die App bleibt in jedem Fall bedienbar.
+- Persistenzzeitpunkte: Modus und Verzögerung sofort beim Ändern; Hotkey nach
+  erfolgreicher globaler Registrierung; letzter Ordner direkt nach erfolgreichem
+  „Speichern unter“; Stil, letzter Ordner, Fenstergröße und Maximiert-Zustand beim
+  Schließen. Schreibfehler landen in der Statusleiste und blockieren das Schließen nicht.
+- `MainWindow` registriert den Hotkey in `SourceInitialized` per `RegisterHotKey` mit
+  `MOD_NOREPEAT`. Schlägt das fehl (z. B. Fehler 1409 „bereits belegt“), bleibt der
+  lokale WPF-Fallback über `PreviewKeyDown` aktiv; er vergleicht die aktuell
+  konfigurierte Kombination und funktioniert auch während einer Texteingabe.
+- `TryChangeHotkey` meldet den bisherigen globalen Hotkey ab, registriert den neuen und
+  stellt bei Fehlschlag den alten wieder her. `_hotkey` wird nur bei Erfolg geändert,
+  damit Anzeige, lokaler Fallback und Einstellungsdatei konsistent bleiben.
+- `SettingsWindow` validiert die Eingabe selbstständig (mindestens ein Modifikator,
+  unterstützte Taste) und gibt die Auswahl erst nach „Übernehmen“ zurück. Die
+  eigentliche Registrierung und Fehlerbehandlung bleiben im Hauptfenster.
 
 ### Bearbeitung und Vorschau
 - `EditorView` ist ein code-only `Grid` mit eigener `OnRender`-Darstellung. Es zeichnet
@@ -75,13 +140,18 @@ Geometrie, Farb- und Historienlogik ist dadurch ohne Oberfläche testbar.
 | UI-Framework | WPF auf `net10.0-windows`, keine NuGet-Pakete | Keine externen Abhängigkeiten, tiefe Kontrolle über Zeichnen und DPI |
 | Bildschirmaufnahme | GDI-`BitBlt` (`SRCCOPY \| CAPTUREBLT`) über P/Invoke | Kein `System.Drawing`/WinForms nötig; zuverlässig auf allen Windows-Desktop-Sitzungen |
 | Ergebnisformat der Aufnahme | Immer deckendes `Pbgra32` | GDI-Bitmaps liefern über WPF `Bgra32` mit Alpha 0; ohne Normalisierung würden Exporte transparent/dunkel |
+| Fensteraufnahme | Eingefrorener Desktop + DWM-Rahmengrenzen + Klickauswahl | Einheitliches Overlay-Erlebnis mit Bereichsaufnahme; exakte Übereinstimmung mit dem, was der Benutzer beim Auswählen sieht |
+| Fensterfilter | Eigene/unsichtbare/minimierte/cloaked/Shell-Fenster auslassen | Verhindert leere, verdeckte oder nutzlose Auswahlziele; `IsWindowVisible` allein genügt für cloaked Fenster nicht |
+| Verzögerte Aufnahme | Eigenes oberstes `CountdownWindow`, das sich vor der Aufnahme schließt | Kein Countdown im Screenshot; Abbruch per Esc/Button/Alt+F4 über einen gemeinsamen Pfad |
+| Aufnahmemodus | Enum `CaptureTarget` (`Region`, `Window`) | Vermeidet Namenskonflikt mit WPF `CaptureMode`; Modus ist Teil der Einstellungen |
 | DPI | `PerMonitorV2` im Manifest; Overlay setzt physische Grenzen per `SetWindowPos` und korrigiert nach `DpiChanged` | Auswahl und Screenshot müssen in physischen Pixeln exakt übereinstimmen |
 | Rendering | WPF-Vorschau + unabhängiger Software-Rasterizer für Export | Export funktioniert auch ohne GPU/aktive WPF-Pipeline; keine leeren Bilder in RDP-/VM-Sitzungen |
-| RenderModus | `RenderOptions.ProcessRenderMode = SoftwareOnly` | Priorität Stabilität; für ein Screenshot-Werkzeug ausreichend performance |
+| RenderModus | `RenderOptions.ProcessRenderMode = SoftwareOnly` | Priorität Stabilität; für ein Screenshot-Werkzeug ausreichend Performance |
 | Annotationen | Unveränderliche Records mit `Guid Id` | Einfache Undo-/Redo-Snapshots, sichere Weitergabe, `with`-Ausdrücke für Stiländerungen |
 | Historie | Snapshot-basiert, Limit 100 | Einfach und fehlerarm; Dokumentgrößen sind klein |
 | Reset | `AnnotationDocument.Reset()` löst kein `Changed` aus | Beim Laden eines neuen Screenshots steuert das Hauptfenster den Zustand selbst |
-| Hotkey | `Strg+Alt+S`, `RegisterHotKey` mit `MOD_NOREPEAT` | Kollidiert nicht mit „Speichern unter“ (Strg+Shift+S); Fallback über lokale Tastenkürzel und Schaltfläche |
+| Hotkey | Standard `Strg+Alt+S`, `RegisterHotKey` mit `MOD_NOREPEAT`, konfigurierbar mit Rollback | Kollidiert nicht mit „Speichern unter“ (Strg+Shift+S); belegte Kombinationen zerstören den funktionierenden Zustand nicht |
+| Einstellungen | Versioniertes JSON, nullbares DTO, `Normalize()`, atomares Schreiben, Ergebnisse statt Ausnahmen | Beschädigte oder zukünftige Dateien dürfen die App nie unbrauchbar machen; Fehler bleiben sichtbar |
 | Statusfarben | Grün `#34D399` für normal, Gelb `#FBBF24` für Warnung | Textliche Statusmeldung bleibt maßgeblich (nicht nur Farbe) |
 | Testframework | Eigenes Konsolenprojekt ohne NuGet | Keine zusätzlichen Abhängigkeiten; volle Kontrolle über STA-Thread, Ausgabe und Exitcode |
 
@@ -103,22 +173,40 @@ Geometrie, Farb- und Historienlogik ist dadurch ohne Oberfläche testbar.
 ### Neue Farbe / Linienstärke / Schriftgröße
 - Nur XAML in `MainWindow.xaml` erweitern: ein weiteres `RadioButton` mit passender
   `GroupName` und `Tag` (Farbe als `#AARRGGBB`, Zahl mit Punkt als Dezimaltrenner).
-  Die Handler parsen die Tags generisch.
+  Die Handler parsen die Tags generisch. Für dauerhaft gespeicherte neue Stufen müssen
+  zusätzlich `AppSettings.AllowedStrokeThicknesses`/`AllowedFontSizes` bzw. die
+  Farbnormalisierung erweitert werden.
 
-### Einstellungen speichern
-- `Services\SettingsService.cs` mit JSON unter `%APPDATA%\ShotDesk\settings.json`
-  ergänzen und in `MainWindow` beim Laden/Schließen verwenden. Sinnvolle erste Werte:
-  letzter Ordner, Fenstergröße, zuletzt gewählter Stil, optional Hotkey.
+### Neue Einstellung ergänzen
+1. Eigenschaft mit Standardwert in `AppSettings` ergänzen und in `Normalize()` prüfen.
+2. Feld im nullbaren `SettingsDto` von `SettingsStore`, Mapping in `FromDto`/`ToDto`.
+3. Falls die Einstellung im UI änderbar sein soll: Steuerelement in `MainWindow.xaml`
+   ergänzen, beim Start in `ApplyInitialUiFromSettings` vorbelegen, beim Ändern
+   `PersistSettingsOrWarn()` aufrufen und in `CaptureSettingsSnapshot()` übernehmen.
+4. `SettingsTests` um Roundtrip-, Default- und Normalisierungsfälle erweitern.
+
+### Neue Aufnahmequelle oder Hotkey-Taste
+- Tasten: `HotkeyKey` und `HotkeyCatalog.BuildEntries()` ergänzen; `DisplayName` und
+  `SettingsWindow` folgen automatisch über den Katalog. Auf reservierte Kombinationen
+  (z. B. reine Windows-Taste) verzichten.
+- Aufnahmemodus: `CaptureTarget` erweitern, in `CaptureOverlayWindow.Create` eine
+  passende Ansicht bereitstellen und die UI-Umschalter in `MainWindow.xaml` ergänzen.
+  Die Persistenz profitiert automatisch von `Enum.TryParse` und `Normalize()`.
 
 ## Bewusste Grenzen des Aufbaus
 
-- `MainWindow.xaml.cs` bündelt den Aufnahme- und Dateidialog-Ablauf. Für weitere
-  Dialoge (z. B. Einstellungen) empfiehlt sich die Auslagerung in eigene
-  ViewModel-/Service-Klassen, bevor die Datei weiter wächst.
+- `MainWindow.xaml.cs` bündelt Aufnahme-, Einstellungs-, Hotkey- und Dateidialog-Ablauf.
+  Für deutlich mehr Optionen empfiehlt sich die Auslagerung in eigene ViewModel-/
+  Service-Klassen, bevor die Datei weiter wächst.
 - `EditorView` verbindet Darstellung und Interaktion. Das hält die Mauslogik kurz und
   direkt, erschwert aber das Testen von Gesten ohne echten Desktop. Ein Auszug der
   Interaktionslogik in einen zustandsbasierten Controller wäre der nächste
   Refactoring-Schritt, wenn weitere Werkzeuge hinzukommen.
+- Die Fensteraufnahme arbeitet auf dem eingefrorenen Desktop und nicht mit
+  `PrintWindow`/DWM-Thumbnails. Das ist konsistent mit der Hover-Vorschau, stellt aber
+  überdeckte Fensterinhalte nicht frei.
 - Der `SoftwareCompositor` ist auf Korrektheit und Unabhängigkeit optimiert, nicht auf
   maximale Geschwindigkeit bei sehr großen Bildern. Die Abdeckungspuffer sind auf den
   Begrenzungsrahmen der jeweiligen Annotation beschränkt.
+- Der globale Hotkey ist an das laufende Hauptfenster gebunden; beim Beenden wird er
+  abgemeldet. Ein Betrieb ohne sichtbares Hauptfenster (Tray) ist nicht vorgesehen.

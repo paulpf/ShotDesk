@@ -23,7 +23,7 @@ internal static class Program
         string outputDirectory = ParseOutputDirectory(args);
         Directory.CreateDirectory(outputDirectory);
 
-        Console.WriteLine("ShotDesk – Verifikation v0.1");
+        Console.WriteLine("ShotDesk – Verifikation v0.2.0");
         Console.WriteLine($"Betriebssystem : {Environment.OSVersion.VersionString}");
         Console.WriteLine($"Runtime        : {System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription}");
         Console.WriteLine($"Architektur    : {System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture}");
