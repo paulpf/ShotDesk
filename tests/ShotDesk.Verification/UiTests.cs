@@ -437,6 +437,33 @@ internal static class UiTests
         }
     }
 
+    public static void CaptureOverlayWindow_CreatesViewForCaptureTarget()
+    {
+        EnsureApplication();
+
+        BitmapSource snapshot = IntegrationTests.CreateBackdrop(320, 200);
+        var bounds = new PixelRect(0, 0, 320, 200);
+        CaptureOverlayWindow? regionOverlay = null;
+        CaptureOverlayWindow? windowOverlay = null;
+        try
+        {
+            regionOverlay = CaptureOverlayWindow.Create(CaptureTarget.Region, snapshot, bounds);
+            Check.Equal("Bereich auswählen", regionOverlay.Title, "Bereichsmodus muss den passenden Fenstertitel setzen.");
+            Check.True(regionOverlay.ActiveView is CaptureOverlayView, "Bereichsmodus muss die Bereichsauswahl anzeigen.");
+            Check.True(ReferenceEquals(regionOverlay.Content, regionOverlay.ActiveView), "Aktive Ansicht muss der Fensterinhalt sein.");
+
+            windowOverlay = CaptureOverlayWindow.Create(CaptureTarget.Window, snapshot, bounds);
+            Check.Equal("Fenster auswählen", windowOverlay.Title, "Fenstermodus muss den passenden Fenstertitel setzen.");
+            Check.True(windowOverlay.ActiveView is WindowCaptureOverlayView, "Fenstermodus muss die Fensterauswahl anzeigen.");
+            Check.True(ReferenceEquals(windowOverlay.Content, windowOverlay.ActiveView), "Aktive Ansicht muss der Fensterinhalt sein.");
+        }
+        finally
+        {
+            regionOverlay?.Close();
+            windowOverlay?.Close();
+        }
+    }
+
     public static void MainWindow_AppliesAndPersistsSettings(string outputDirectory)
     {
         EnsureApplication();

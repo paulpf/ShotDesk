@@ -57,6 +57,10 @@ internal static class Program
             ("Oberfläche: Hauptfenster-Workflow (Laden, Stil, Text, Undo, Kopieren, Speichern)", UiTests.MainWindow_FullEditorWorkflow),
             ("Oberfläche: Einstellungen anwenden, Hotkey wechseln und speichern", UiTests.MainWindow_AppliesAndPersistsSettings),
             ("Oberfläche: Countdown zählt herunter, bricht ab und schließt sich", _ => UiTests.CountdownWindow_CountsDownAndCancels()),
+            ("Fensteraufnahme: Trefferprüfung, Zuschneiden und Shell-Filter", _ => WindowCaptureTests.WindowCaptureService_HitTestsClipsAndFiltersShellClasses()),
+            ("Fensteraufnahme: Enumeration liefert nur fremde, zugeschnittene Fenster", _ => WindowCaptureTests.WindowCaptureService_EnumeratesOnlyForeignClippedWindows()),
+            ("Fensteraufnahme: Hover-Rahmen, Klickauswahl und Skalierung", _ => WindowCaptureTests.WindowCaptureOverlayView_HighlightsAndSelectsWindowUnderCursor()),
+            ("Oberfläche: Überlagerung wählt Ansicht passend zum Aufnahmemodus", _ => UiTests.CaptureOverlayWindow_CreatesViewForCaptureTarget()),
             ("Oberfläche: Einstellungsdialog validiert Hotkey-Eingaben", _ => UiTests.SettingsWindow_ValidatesHotkeyInput()),
         };
 

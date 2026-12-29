@@ -490,7 +490,7 @@ public partial class MainWindow : Window
 
             PixelRect virtualBounds = ScreenCapturer.GetVirtualScreenBounds();
             BitmapSource desktop = ScreenCapturer.CaptureVirtualScreen();
-            var overlay = new CaptureOverlayWindow(desktop, virtualBounds);
+            CaptureOverlayWindow overlay = CaptureOverlayWindow.Create(_captureMode, desktop, virtualBounds);
 
             var completion = new TaskCompletionSource<Int32Rect?>(TaskCreationOptions.RunContinuationsAsynchronously);
             overlay.SelectionCompleted += (_, rect) => completion.TrySetResult(rect);

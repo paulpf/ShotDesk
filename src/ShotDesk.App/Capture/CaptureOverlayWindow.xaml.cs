@@ -10,17 +10,43 @@ namespace ShotDesk.App.Capture;
 
 /// <summary>
 /// Randloses, oberstes Fenster über dem gesamten virtuellen Desktop. Es zeigt den
-/// zuvor eingefrorenen Screenshot und liefert nach der Auswahl ein Pixelrechteck.
+/// zuvor eingefrorenen Screenshot und lässt den Benutzer entweder einen Bereich
+/// aufziehen (Bereichsaufnahme) oder ein Fenster anklicken (Fensteraufnahme).
+/// Beide Wege liefern ein Pixelrechteck relativ zum Standbild.
 /// </summary>
 public partial class CaptureOverlayWindow : Window
 {
     private readonly PixelRect _virtualBounds;
+    private readonly FrameworkElement _activeView;
     private bool _isFinalized;
 
     /// <summary>Wird nach gültiger Auswahl ausgelöst, bevor das Fenster geschlossen wird.</summary>
     public event EventHandler<Int32Rect>? SelectionCompleted;
 
+    /// <summary>Bereichsaufnahme: freie Rechteckauswahl per Mausziehen.</summary>
     public CaptureOverlayWindow(BitmapSource snapshot, PixelRect virtualBounds)
+        : this(snapshot, virtualBounds, useWindowSelection: false, windows: null)
+    {
+    }
+
+    /// <summary>Fensteraufnahme: Auswahl per Hover-Rahmen und Klick auf ein Fenster.</summary>
+    public CaptureOverlayWindow(
+        BitmapSource snapshot,
+        PixelRect virtualBounds,
+        IReadOnlyList<CapturableWindow> windows)
+        : this(
+            snapshot,
+            virtualBounds,
+            useWindowSelection: true,
+            windows ?? throw new ArgumentNullException(nameof(windows)))
+    {
+    }
+
+    private CaptureOverlayWindow(
+        BitmapSource snapshot,
+        PixelRect virtualBounds,
+        bool useWindowSelection,
+        IReadOnlyList<CapturableWindow>? windows)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         if (virtualBounds.IsEmpty)
@@ -30,7 +56,27 @@ public partial class CaptureOverlayWindow : Window
 
         _virtualBounds = virtualBounds;
         InitializeComponent();
-        OverlayView.SetSnapshot(snapshot);
+
+        if (useWindowSelection)
+        {
+            Title = "Fenster auswählen";
+            var windowView = new WindowCaptureOverlayView(snapshot, virtualBounds, windows!);
+            windowView.SelectionCompleted += OnViewSelectionCompleted;
+            windowView.CancelRequested += OnViewCancelRequested;
+            _activeView = windowView;
+            Cursor = Cursors.Arrow;
+        }
+        else
+        {
+            var regionView = new CaptureOverlayView();
+            regionView.SetSnapshot(snapshot);
+            regionView.SelectionCompleted += OnViewSelectionCompleted;
+            regionView.CancelRequested += OnViewCancelRequested;
+            _activeView = regionView;
+            Cursor = Cursors.Cross;
+        }
+
+        Content = _activeView;
 
         // Startwerte in DIPs, damit das Fenster schon vor dem ersten Win32-SetWindowPos
         // an der richtigen Stelle erscheint. Die exakten physischen Grenzen werden
@@ -41,11 +87,26 @@ public partial class CaptureOverlayWindow : Window
         Width = virtualBounds.Width / dpiScale;
         Height = virtualBounds.Height / dpiScale;
 
-        OverlayView.SelectionCompleted += OnViewSelectionCompleted;
-        OverlayView.CancelRequested += OnViewCancelRequested;
         SourceInitialized += (_, _) => ApplyPhysicalBounds();
         Loaded += OnLoaded;
         DpiChanged += OnDpiChanged;
+    }
+
+    /// <summary>Die aktuell angezeigte Auswahlansicht (Bereich oder Fenster); für Tests einsehbar.</summary>
+    internal FrameworkElement ActiveView => _activeView;
+
+    /// <summary>
+    /// Erstellt die passende Auswahlüberlagerung für den gewählten Aufnahmemodus.
+    /// Nur im Fenstermodus werden die aktuell sichtbaren Fenster enumeriert.
+    /// </summary>
+    public static CaptureOverlayWindow Create(
+        CaptureTarget target,
+        BitmapSource snapshot,
+        PixelRect virtualBounds)
+    {
+        return target == CaptureTarget.Window
+            ? new CaptureOverlayWindow(snapshot, virtualBounds, WindowCaptureService.GetCapturableWindows())
+            : new CaptureOverlayWindow(snapshot, virtualBounds);
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)
@@ -60,8 +121,8 @@ public partial class CaptureOverlayWindow : Window
                 ApplyPhysicalBounds();
                 Activate();
                 Focus();
-                OverlayView.Focus();
-                Keyboard.Focus(OverlayView);
+                _activeView.Focus();
+                Keyboard.Focus(_activeView);
             }),
             DispatcherPriority.Loaded);
     }
