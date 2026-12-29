@@ -148,6 +148,59 @@ internal static class IntegrationTests
         Check.False(tempFileLeft, "Nach dem Speichern dürfen keine temporären Dateien zurückbleiben.");
     }
 
+    public static void BitmapOperations_LoadsCommonImageFormats(string outputDirectory)
+    {
+        BitmapSource source = CreateBackdrop(160, 100);
+
+        // PNG: exakter Pixel-Roundtrip und kanonisches Pbgra32.
+        string pngPath = Path.Combine(outputDirectory, "laden-test.png");
+        BitmapOperations.SavePng(source, pngPath);
+        BitmapSource loadedPng = BitmapOperations.LoadImage(pngPath);
+        Check.Equal(PixelFormats.Pbgra32, loadedPng.Format, "Geladenes PNG muss als Pbgra32 vorliegen.");
+        Check.True(loadedPng.IsFrozen, "Geladenes Bild muss eingefroren sein.");
+        Check.Equal(160, loadedPng.PixelWidth, "Geladenes PNG muss die Breite erhalten.");
+        Check.Equal(100, loadedPng.PixelHeight, "Geladenes PNG muss die Höhe erhalten.");
+        Check.True(ReadPbgra32Pixels(source).AsSpan().SequenceEqual(ReadPbgra32Pixels(loadedPng)),
+            "Geladenes PNG muss pixelgleich mit der Quelle sein.");
+        File.Delete(pngPath);
+
+        // JPEG: WIC-Decoder, deckende Ausgabe, plausible Maße.
+        string jpegPath = Path.Combine(outputDirectory, "laden-test.jpg");
+        var jpegEncoder = new JpegBitmapEncoder { QualityLevel = 95 };
+        jpegEncoder.Frames.Add(BitmapFrame.Create(source));
+        using (FileStream stream = File.Create(jpegPath))
+        {
+            jpegEncoder.Save(stream);
+        }
+
+        BitmapSource loadedJpeg = BitmapOperations.LoadImage(jpegPath);
+        Check.Equal(PixelFormats.Pbgra32, loadedJpeg.Format, "Geladenes JPEG muss auf Pbgra32 normalisiert werden.");
+        Check.True(loadedJpeg.IsFrozen, "Geladenes JPEG muss eingefroren sein.");
+        Check.Equal(160, loadedJpeg.PixelWidth, "Geladenes JPEG muss die Breite erhalten.");
+        Check.Equal(100, loadedJpeg.PixelHeight, "Geladenes JPEG muss die Höhe erhalten.");
+        Rgba jpegPixel = GetPixel(loadedJpeg, 80, 50);
+        Check.Equal((byte)255, jpegPixel.A, "Geladenes JPEG muss deckend sein.");
+        File.Delete(jpegPath);
+
+        // Datei bleibt nach dem Laden nicht gesperrt.
+        string lockedCheckPath = Path.Combine(outputDirectory, "laden-freigabe.png");
+        BitmapOperations.SavePng(source, lockedCheckPath);
+        _ = BitmapOperations.LoadImage(lockedCheckPath);
+        File.Delete(lockedCheckPath);
+
+        Check.Throws<FileNotFoundException>(() => BitmapOperations.LoadImage(Path.Combine(outputDirectory, "gibt-es-nicht.png")),
+            "Fehlende Datei muss eine FileNotFoundException liefern.");
+
+        string corruptPath = Path.Combine(outputDirectory, "laden-kaputt.png");
+        File.WriteAllText(corruptPath, "Das ist kein Bild.");
+        Check.Throws<Exception>(() => BitmapOperations.LoadImage(corruptPath),
+            "Beschädigte Bilddatei muss eine Ausnahme liefern.");
+        File.Delete(corruptPath);
+
+        Check.Throws<ArgumentException>(() => BitmapOperations.LoadImage("   "),
+            "Leerer Dateipfad muss abgelehnt werden.");
+    }
+
     public static void ScreenCapturer_CapturesRealDesktop(string outputDirectory)
     {
         if (DesktopSession.IsCurrentSessionDisconnected(out string sessionState))

@@ -602,6 +602,199 @@ internal static class UiTests
         }
     }
 
+    public static void MainWindow_OpensAndSavesPngInPlace(string outputDirectory)
+    {
+        EnsureApplication();
+
+        string root = Path.Combine(outputDirectory, "ui-file-test");
+        if (Directory.Exists(root))
+        {
+            Directory.Delete(root, recursive: true);
+        }
+
+        Directory.CreateDirectory(root);
+
+        string pngPath = Path.Combine(root, "offen.png");
+        string jpegPath = Path.Combine(root, "foto.jpg");
+        BitmapSource source = IntegrationTests.CreateBackdrop(240, 160);
+        BitmapOperations.SavePng(source, pngPath);
+
+        var jpegEncoder = new JpegBitmapEncoder { QualityLevel = 95 };
+        jpegEncoder.Frames.Add(BitmapFrame.Create(source));
+        using (FileStream stream = File.Create(jpegPath))
+        {
+            jpegEncoder.Save(stream);
+        }
+
+        byte[] jpegBytesBefore = File.ReadAllBytes(jpegPath);
+        string fullPngPath = Path.GetFullPath(pngPath);
+
+        var store = new SettingsStore(Path.Combine(root, "settings.json"));
+        MainWindow? window = null;
+        try
+        {
+            window = new MainWindow(AppSettings.Default, store);
+            window.Show();
+            PumpDispatcher();
+
+            AnnotationDocument document = GetField<AnnotationDocument>(window, "_document");
+            EditorView editor = GetField<EditorView>(window, "_editor");
+            Button openButton = Find<Button>(window, "OpenButton");
+            Button saveAsButton = Find<Button>(window, "SaveAsButton");
+            Button saveButton = Find<Button>(window, "SaveButton");
+            TextBlock statusText = Find<TextBlock>(window, "StatusText");
+            TextBlock dirtyIndicator = Find<TextBlock>(window, "DirtyIndicator");
+            Grid emptyState = Find<Grid>(window, "EmptyState");
+
+            Check.True(openButton.IsEnabled, "Öffnen muss bereits im Leerzustand verfügbar sein.");
+            Check.False(saveButton.IsEnabled || saveAsButton.IsEnabled,
+                "Speichern und Speichern unter müssen ohne Bild deaktiviert sein.");
+
+            // --- PNG öffnen ----------------------------------------------------------
+            Check.True(window.OpenImageFromFile(pngPath), "Öffnen einer PNG-Datei muss gelingen.");
+            PumpDispatcher();
+
+            Check.Equal(Visibility.Collapsed, emptyState.Visibility, "Nach dem Öffnen muss der Leerzustand verschwinden.");
+            Check.Equal(240, editor.Screenshot!.PixelWidth, "Geöffnetes Bild muss die Breite haben.");
+            Check.Equal(160, editor.Screenshot.PixelHeight, "Geöffnetes Bild muss die Höhe haben.");
+            Check.Equal(0, document.Annotations.Count, "Geöffnetes Bild muss ohne Annotationen starten.");
+            Check.Equal("ShotDesk – offen.png", window.Title, "Titel muss den geöffneten Dateinamen zeigen.");
+            Check.Equal(Visibility.Collapsed, dirtyIndicator.Visibility, "Frisch geöffnetes Bild darf nicht als geändert gelten.");
+            Check.Equal("Bild geöffnet: offen.png (240 × 160 px).", statusText.Text, "Status muss die geöffnete Datei melden.");
+            Check.True(saveButton.IsEnabled && saveAsButton.IsEnabled,
+                "Speichern und Speichern unter müssen mit Bild aktiv sein.");
+            Check.Equal("offen.png", window.BuildDefaultSaveName(), "Standardname für Speichern unter muss der PNG-Dateiname sein.");
+            Check.True(((string)saveButton.ToolTip).Contains("offen.png", StringComparison.Ordinal),
+                "Tooltip von Speichern muss die bekannte Zieldatei nennen.");
+            Check.Equal(root, store.Load().Settings.LastDirectory,
+                "Ordner der geöffneten Datei muss als letzter Ordner gespeichert werden.");
+
+            // --- Änderung + direktes Speichern ohne Dateidialog ----------------------
+            var rectangle = new RectangleAnnotation(
+                new RectD(20, 20, 100, 60),
+                ArgbColor.FromRgb(0x43, 0xA0, 0x47),
+                4);
+            document.Add(rectangle);
+            PumpDispatcher();
+            Check.Equal(Visibility.Visible, dirtyIndicator.Visibility, "Annotation muss Ungespeichert zeigen.");
+            Check.True(window.Title.EndsWith(" *", StringComparison.Ordinal), "Titel muss die Änderung markieren.");
+
+            Check.True(window.TrySaveInPlace(), "Bei bekannter PNG-Datei muss direkt gespeichert werden können.");
+            PumpDispatcher();
+            Check.Equal(Visibility.Collapsed, dirtyIndicator.Visibility,
+                "Nach dem direkten Speichern darf kein Ungespeichert-Hinweis bleiben.");
+            Check.Equal("ShotDesk – offen.png", window.Title, "Titel muss nach dem Speichern den Dateinamen ohne Stern zeigen.");
+            Check.Equal($"Als PNG gespeichert: {fullPngPath}", statusText.Text, "Status muss den Speicherpfad melden.");
+            BitmapSource savedOnce = BitmapOperations.LoadImage(fullPngPath);
+            IntegrationTests.Rgba greenPixel = IntegrationTests.GetPixel(savedOnce, 25, 22);
+            Check.True(greenPixel.G > 120 && greenPixel.G > greenPixel.R && greenPixel.G > greenPixel.B,
+                $"Gespeichertes Bild muss das grüne Rechteck enthalten, Pixel war {greenPixel}.");
+
+            // Erneute Änderung + Klick auf „Speichern“ schreibt ohne Dialog in dieselbe Datei.
+            var arrow = new ArrowAnnotation(
+                new PointD(130, 100),
+                new PointD(220, 100),
+                ArgbColor.FromRgb(0x1E, 0x88, 0xE5),
+                6);
+            document.Add(arrow);
+            PumpDispatcher();
+            RaiseClick(saveButton);
+            PumpDispatcher();
+            Check.Equal(Visibility.Collapsed, dirtyIndicator.Visibility,
+                "Klick auf Speichern muss die Änderung direkt sichern.");
+            BitmapSource savedTwice = BitmapOperations.LoadImage(fullPngPath);
+            IntegrationTests.Rgba bluePixel = IntegrationTests.GetPixel(savedTwice, 170, 100);
+            Check.True(bluePixel.B > 170 && bluePixel.R < 110,
+                $"Gespeichertes Bild muss den blauen Pfeil enthalten, Pixel war {bluePixel}.");
+
+            // --- JPEG öffnen: Anzeige ja, direktes Hineinspeichern nein --------------
+            Check.True(window.OpenImageFromFile(jpegPath), "Öffnen einer JPEG-Datei muss gelingen.");
+            PumpDispatcher();
+            Check.Equal("ShotDesk – foto.jpg", window.Title, "Titel muss den geöffneten JPEG-Namen zeigen.");
+            Check.True(statusText.Text.Contains("Gespeichert wird als PNG", StringComparison.Ordinal),
+                "Bei Nicht-PNG-Dateien muss der Status auf das PNG-Speichern hinweisen.");
+            Check.Equal("foto.png", window.BuildDefaultSaveName(), "Standardname muss die Endung auf .png umstellen.");
+            Check.False(window.TrySaveInPlace(), "Bei einer JPEG-Ausgangsdatei darf nicht direkt hineingespeichert werden.");
+            Check.True(File.ReadAllBytes(jpegPath).AsSpan().SequenceEqual(jpegBytesBefore),
+                "Die JPEG-Datei darf durch „Speichern“ nicht verändert werden.");
+            Check.True(((string)saveButton.ToolTip).StartsWith("Als PNG speichern", StringComparison.Ordinal),
+                "Tooltip von Speichern muss ohne PNG-Ziel auf das PNG-Speichern hinweisen.");
+
+            window.Close();
+            window = null;
+        }
+        finally
+        {
+            if (window is not null)
+            {
+                try
+                {
+                    InvokePrivate(window, "SetDirty", false);
+                    window.Close();
+                }
+                catch
+                {
+                    // Bereinigungsfehler dürfen das ursprüngliche Testergebnis nicht verdecken.
+                }
+            }
+        }
+    }
+
+    public static void MainWindow_HeaderFitsAtMinimumWidth()
+    {
+        EnsureApplication();
+
+        MainWindow? window = null;
+        try
+        {
+            window = new MainWindow();
+            window.Width = window.MinWidth;
+            window.Height = window.MinHeight;
+            window.Show();
+            PumpDispatcher();
+            window.UpdateLayout();
+            PumpDispatcher();
+
+            FrameworkElement root = (FrameworkElement)window.Content;
+            string[] names =
+            [
+                "CaptureButton", "SaveButton", "CopyButton", "OpenButton", "SaveAsButton", "SettingsButton",
+                "CaptureDelayBox", "CaptureRegionButton", "CaptureWindowButton", "HotkeyHintText", "EmptyCaptureButton",
+                "EmptyOpenButton",
+            ];
+
+            foreach (string name in names)
+            {
+                FrameworkElement? element = window.FindName(name) as FrameworkElement;
+                Check.True(element is not null, $"Bedienelement „{name}“ muss existieren.");
+                Check.True(element!.ActualWidth > 0 && element.ActualHeight > 0,
+                    $"Bedienelement „{name}“ muss bei Mindestfenstergröße sichtbar sein.");
+                Rect bounds = element.TransformToAncestor(root).TransformBounds(
+                    new Rect(0, 0, element.ActualWidth, element.ActualHeight));
+                Check.True(bounds.Left >= -0.5 && bounds.Right <= root.ActualWidth + 0.5,
+                    $"Bedienelement „{name}“ muss bei Mindestbreite vollständig im Fenster liegen " +
+                    $"(links {bounds.Left:F1}, rechts {bounds.Right:F1}, verfügbar {root.ActualWidth:F1}).");
+            }
+
+            window.Close();
+            window = null;
+        }
+        finally
+        {
+            if (window is not null)
+            {
+                try
+                {
+                    InvokePrivate(window, "SetDirty", false);
+                    window.Close();
+                }
+                catch
+                {
+                }
+            }
+        }
+    }
+
     private static void EnsureApplication()
     {
         // WPF erlaubt pro Prozess nur eine Application-Instanz; alle UI-Tests teilen sie sich.

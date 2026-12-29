@@ -1,12 +1,52 @@
 using System.IO;
 using System.Windows;
+using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
 namespace ShotDesk.App.Services;
 
-/// <summary>Bildoperationen rund um Zuschneiden und atomares Speichern als PNG.</summary>
+/// <summary>Bildoperationen rund um Laden, Zuschneiden und atomares Speichern als PNG.</summary>
 public static class BitmapOperations
 {
+    /// <summary>
+    /// Lädt das erste Bild einer Datei (PNG, JPEG, BMP, GIF, TIFF und weitere von WIC
+    /// unterstützte Formate) und normalisiert es auf <see cref="PixelFormats.Pbgra32"/>.
+    /// Die Datei wird vollständig in den Speicher gelesen und sofort wieder geschlossen,
+    /// sodass sie danach nicht gesperrt bleibt.
+    /// </summary>
+    public static BitmapSource LoadImage(string filePath)
+    {
+        ArgumentNullException.ThrowIfNull(filePath);
+        if (string.IsNullOrWhiteSpace(filePath))
+        {
+            throw new ArgumentException("Es wurde kein Dateipfad angegeben.", nameof(filePath));
+        }
+
+        string fullPath = Path.GetFullPath(filePath);
+        BitmapSource frame;
+        using (var stream = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            var decoder = BitmapDecoder.Create(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+            if (decoder.Frames.Count == 0)
+            {
+                throw new InvalidDataException("Die Datei enthält kein Bild.");
+            }
+
+            frame = decoder.Frames[0];
+        }
+
+        if (frame.PixelWidth <= 0 || frame.PixelHeight <= 0)
+        {
+            throw new InvalidDataException("Das Bild hat keine gültigen Abmessungen.");
+        }
+
+        BitmapSource normalized = frame.Format == PixelFormats.Pbgra32
+            ? frame
+            : new FormatConvertedBitmap(frame, PixelFormats.Pbgra32, destinationPalette: null, alphaThreshold: 0);
+        normalized.Freeze();
+        return normalized;
+    }
+
     /// <summary>Schneidet einen Bereich aus einem Bild aus und validiert die Grenzen.</summary>
     public static BitmapSource Crop(BitmapSource source, Int32Rect rect)
     {

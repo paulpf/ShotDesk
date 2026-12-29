@@ -27,6 +27,10 @@ public partial class MainWindow : Window
         1.00, 1.25, 1.50, 1.75, 2.00, 2.50, 3.00, 4.00, 5.00, 6.00, 8.00,
     ];
 
+    private const string ImageFileDialogFilter =
+        "Bilder (*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff)|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff|" +
+        "PNG-Bild (*.png)|*.png|Alle Dateien (*.*)|*.*";
+
     private static readonly Brush OkStatusBrush = CreateFrozenBrush(52, 211, 153);
     private static readonly Brush WarningStatusBrush = CreateFrozenBrush(251, 191, 36);
 
@@ -43,7 +47,7 @@ public partial class MainWindow : Window
     private bool _isDirty;
     private bool _uiReady;
     private bool _isCapturing;
-    private bool _isSaveDialogOpen;
+    private bool _isFileDialogOpen;
     private bool _isSyncingControls;
     private bool _isClosing;
 
@@ -260,7 +264,7 @@ public partial class MainWindow : Window
         if (msg == NativeMethods.WmHotkey && wParam.ToInt32() == NativeMethods.HotkeyId)
         {
             handled = true;
-            if (!_isSaveDialogOpen && !_isCapturing && !_isClosing)
+            if (!_isFileDialogOpen && !_isCapturing && !_isClosing)
             {
                 _ = StartCaptureAsync();
             }
@@ -321,7 +325,7 @@ public partial class MainWindow : Window
 
     private void OnSettingsClick(object sender, RoutedEventArgs e)
     {
-        if (_isCapturing || _isSaveDialogOpen || _isClosing)
+        if (_isCapturing || _isFileDialogOpen || _isClosing)
         {
             return;
         }
@@ -448,7 +452,7 @@ public partial class MainWindow : Window
 
     private async Task StartCaptureAsync()
     {
-        if (_isCapturing || _isSaveDialogOpen || _isClosing)
+        if (_isCapturing || _isFileDialogOpen || _isClosing)
         {
             return;
         }
@@ -585,10 +589,15 @@ public partial class MainWindow : Window
     /// </summary>
     internal void LoadScreenshot(BitmapSource bitmap)
     {
+        LoadScreenshot(bitmap, filePath: null);
+    }
+
+    private void LoadScreenshot(BitmapSource bitmap, string? filePath)
+    {
         ArgumentNullException.ThrowIfNull(bitmap);
 
         _screenshot = bitmap;
-        _currentFilePath = null;
+        _currentFilePath = filePath;
         _isDirty = false;
         DirtyIndicator.Visibility = Visibility.Collapsed;
 
@@ -604,22 +613,143 @@ public partial class MainWindow : Window
     }
 
     // ---------------------------------------------------------------------
-    // Speichern und Zwischenablage
+    // Datei öffnen
     // ---------------------------------------------------------------------
 
-    private void OnSaveClick(object sender, RoutedEventArgs e)
-    {
-        SaveCurrentImage();
-    }
+    private void OnOpenClick(object sender, RoutedEventArgs e) => OpenImageFile();
 
-    private void SaveCurrentImage()
+    /// <summary>Fragt eine Bilddatei ab und öffnet sie nach Rückfrage bei ungespeicherten Änderungen.</summary>
+    private void OpenImageFile()
     {
-        if (_screenshot is null || _isSaveDialogOpen)
+        if (_isCapturing || _isFileDialogOpen || _isClosing)
         {
             return;
         }
 
         _editor.CommitPendingText();
+        if (!ConfirmDiscardUnsavedChanges(
+                "Der aktuelle Screenshot enthält ungespeicherte Änderungen. Möchtest du ihn verwerfen und eine andere Bilddatei öffnen?"))
+        {
+            return;
+        }
+
+        var dialog = new OpenFileDialog
+        {
+            Title = "Bild öffnen",
+            Filter = ImageFileDialogFilter,
+            CheckFileExists = true,
+            Multiselect = false,
+            InitialDirectory = ResolveInitialDirectory() ?? string.Empty,
+        };
+
+        bool? result;
+        _isFileDialogOpen = true;
+        try
+        {
+            result = dialog.ShowDialog(this);
+        }
+        finally
+        {
+            _isFileDialogOpen = false;
+        }
+
+        if (result == true)
+        {
+            _ = OpenImageFromFile(dialog.FileName);
+        }
+    }
+
+    /// <summary>
+    /// Lädt eine Bilddatei in den Editor. Schlägt das Laden fehl, bleibt der bisherige
+    /// Screenshot unverändert und der Fehler wird gemeldet.
+    /// </summary>
+    internal bool OpenImageFromFile(string fileName)
+    {
+        if (string.IsNullOrWhiteSpace(fileName))
+        {
+            return false;
+        }
+
+        BitmapSource image;
+        string fullPath;
+        try
+        {
+            fullPath = Path.GetFullPath(fileName);
+            image = BitmapOperations.LoadImage(fullPath);
+        }
+        catch (Exception ex)
+        {
+            ShowError("Die Bilddatei konnte nicht geöffnet werden.", ex);
+            return false;
+        }
+
+        LoadScreenshot(image, fullPath);
+        _lastDirectory = Path.GetDirectoryName(fullPath) ?? _lastDirectory;
+
+        string message = $"Bild geöffnet: {Path.GetFileName(fullPath)} ({image.PixelWidth} × {image.PixelHeight} px).";
+        if (!IsPngPath(fullPath))
+        {
+            message += " Gespeichert wird als PNG.";
+        }
+
+        if (TryPersistSettings(out string? settingsError))
+        {
+            SetStatus(message);
+        }
+        else
+        {
+            SetStatus($"{message} Einstellungen konnten nicht gespeichert werden: {settingsError}", isWarning: true);
+        }
+
+        return true;
+    }
+
+    private string? ResolveInitialDirectory()
+    {
+        string? directory = _lastDirectory;
+        if (string.IsNullOrWhiteSpace(directory) || !Directory.Exists(directory))
+        {
+            directory = Environment.GetFolderPath(Environment.SpecialFolder.MyPictures);
+        }
+
+        return Directory.Exists(directory) ? directory : null;
+    }
+
+    private static bool IsPngPath(string? path)
+    {
+        return !string.IsNullOrWhiteSpace(path) &&
+               string.Equals(Path.GetExtension(path), ".png", StringComparison.OrdinalIgnoreCase);
+    }
+
+    // ---------------------------------------------------------------------
+    // Speichern und Zwischenablage
+    // ---------------------------------------------------------------------
+
+    private void OnSaveClick(object sender, RoutedEventArgs e)
+    {
+        SaveCurrentImage(forceSaveAs: false);
+    }
+
+    private void OnSaveAsClick(object sender, RoutedEventArgs e)
+    {
+        SaveCurrentImage(forceSaveAs: true);
+    }
+
+    private void SaveCurrentImage(bool forceSaveAs)
+    {
+        if (_screenshot is null || _isFileDialogOpen)
+        {
+            return;
+        }
+
+        _editor.CommitPendingText();
+
+        // „Speichern“ schreibt direkt in die zuletzt geöffnete bzw. gespeicherte PNG-Datei.
+        // Bei einer anderen Ausgangsdatei (z. B. JPEG) oder auf Wunsch öffnet sich der Dialog.
+        if (!forceSaveAs && TrySaveInPlace())
+        {
+            return;
+        }
 
         BitmapSource composed;
         try
@@ -640,17 +770,10 @@ public partial class MainWindow : Window
             AddExtension = true,
             OverwritePrompt = true,
             FileName = BuildDefaultSaveName(),
+            InitialDirectory = ResolveInitialDirectory() ?? string.Empty,
         };
 
-        string? initialDirectory = _lastDirectory;
-        if (string.IsNullOrWhiteSpace(initialDirectory) || !Directory.Exists(initialDirectory))
-        {
-            initialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyPictures);
-        }
-
-        dialog.InitialDirectory = Directory.Exists(initialDirectory) ? initialDirectory : string.Empty;
-
-        _isSaveDialogOpen = true;
+        _isFileDialogOpen = true;
         bool? result;
         try
         {
@@ -658,13 +781,42 @@ public partial class MainWindow : Window
         }
         finally
         {
-            _isSaveDialogOpen = false;
+            _isFileDialogOpen = false;
         }
 
         if (result == true)
         {
             _ = SaveComposedImage(composed, dialog.FileName);
         }
+    }
+
+    /// <summary>
+    /// Speichert direkt in die bekannte PNG-Zieldatei, ohne einen Dialog zu zeigen.
+    /// Gibt <c>true</c> zurück, wenn eine PNG-Zieldatei bekannt war und der Speichervorgang
+    /// behandelt wurde (erfolgreich oder mit Fehlermeldung).
+    /// </summary>
+    internal bool TrySaveInPlace()
+    {
+        if (_screenshot is null || !IsPngPath(_currentFilePath))
+        {
+            return false;
+        }
+
+        _editor.CommitPendingText();
+
+        BitmapSource composed;
+        try
+        {
+            composed = ComposeCurrentImage();
+        }
+        catch (Exception ex)
+        {
+            ShowError("Das Bild konnte nicht zum Speichern zusammengestellt werden.", ex);
+            return true;
+        }
+
+        _ = SaveComposedImage(composed, _currentFilePath!);
+        return true;
     }
 
     /// <summary>
@@ -746,11 +898,12 @@ public partial class MainWindow : Window
         return AnnotationRenderer.Compose(_screenshot, _document.Annotations);
     }
 
-    private string BuildDefaultSaveName()
+    internal string BuildDefaultSaveName()
     {
         if (!string.IsNullOrWhiteSpace(_currentFilePath))
         {
-            return Path.GetFileName(_currentFilePath);
+            string name = Path.GetFileName(_currentFilePath);
+            return IsPngPath(name) ? name : Path.GetFileNameWithoutExtension(name) + ".png";
         }
 
         return $"Screenshot_{DateTime.Now:yyyy-MM-dd_HH-mm-ss}.png";
@@ -1123,10 +1276,15 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (ctrl && !alt && key == Key.S)
+        if (ctrl && !alt && key == Key.O)
         {
             e.Handled = true;
-            SaveCurrentImage();
+            OpenImageFile();
+        }
+        else if (ctrl && !alt && key == Key.S)
+        {
+            e.Handled = true;
+            SaveCurrentImage(forceSaveAs: shift);
         }
         else if (ctrl && !alt && key == Key.C)
         {
@@ -1318,9 +1476,15 @@ public partial class MainWindow : Window
         bool interactive = hasImage && !_isCapturing;
 
         CaptureButton.IsEnabled = !_isCapturing && !_isClosing;
-        CaptureOptionsPanel.IsEnabled = !_isCapturing && !_isSaveDialogOpen && !_isClosing;
-        SettingsButton.IsEnabled = !_isCapturing && !_isSaveDialogOpen && !_isClosing;
+        OpenButton.IsEnabled = !_isCapturing && !_isFileDialogOpen && !_isClosing;
+        EmptyOpenButton.IsEnabled = OpenButton.IsEnabled;
+        CaptureOptionsPanel.IsEnabled = !_isCapturing && !_isFileDialogOpen && !_isClosing;
+        SettingsButton.IsEnabled = !_isCapturing && !_isFileDialogOpen && !_isClosing;
         SaveButton.IsEnabled = interactive;
+        SaveAsButton.IsEnabled = interactive;
+        SaveButton.ToolTip = IsPngPath(_currentFilePath)
+            ? $"Speichern nach {Path.GetFileName(_currentFilePath)} (Strg+S); Speichern unter mit Strg+Umschalt+S"
+            : "Als PNG speichern (Strg+S)";
         CopyButton.IsEnabled = interactive;
         UndoButton.IsEnabled = interactive && _document.CanUndo;
         RedoButton.IsEnabled = interactive && _document.CanRedo;

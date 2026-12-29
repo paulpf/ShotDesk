@@ -46,6 +46,7 @@ internal static class Program
             ("SettingsStore: JSON-Roundtrip und beschädigte Dateien", SettingsTests.SettingsStore_RoundTripsAndHandlesBrokenFiles),
             ("Rendering: Komposition aller Annotationen", IntegrationTests.Renderer_ComposesAllAnnotationsPixelAccurately),
             ("BitmapOperations: Zuschneiden und atomares PNG", IntegrationTests.BitmapOperations_CropsAndSavesAtomicPng),
+            ("BitmapOperations: PNG und JPEG laden", IntegrationTests.BitmapOperations_LoadsCommonImageFormats),
             ("ScreenCapturer: echte Desktopaufnahme", IntegrationTests.ScreenCapturer_CapturesRealDesktop),
             ("ScreenCapturer: leere Region wird abgelehnt", _ => IntegrationTests.ScreenCapturer_RejectsEmptyRegion()),
             ("ScreenCapturer: GDI-Aufnahme wird deckend normalisiert", _ => IntegrationTests.ScreenCapturer_NormalizesGdiCaptureToOpaquePbgra32()),
@@ -55,6 +56,8 @@ internal static class Program
             // der Testanwendung erstmals leerlaufen kann. Der Dialogtest benötigt keine
             // Hotkey-Registrierung.
             ("Oberfläche: Hauptfenster-Workflow (Laden, Stil, Text, Undo, Kopieren, Speichern)", UiTests.MainWindow_FullEditorWorkflow),
+            ("Oberfläche: Bild öffnen und direkt in bekannte PNG speichern", UiTests.MainWindow_OpensAndSavesPngInPlace),
+            ("Oberfläche: Kopfzeile passt bei Mindestfenstergröße", _ => UiTests.MainWindow_HeaderFitsAtMinimumWidth()),
             ("Oberfläche: Einstellungen anwenden, Hotkey wechseln und speichern", UiTests.MainWindow_AppliesAndPersistsSettings),
             ("Oberfläche: Countdown zählt herunter, bricht ab und schließt sich", _ => UiTests.CountdownWindow_CountsDownAndCancels()),
             ("Fensteraufnahme: Trefferprüfung, Zuschneiden und Shell-Filter", _ => WindowCaptureTests.WindowCaptureService_HitTestsClipsAndFiltersShellClasses()),
