@@ -28,6 +28,8 @@ public sealed class EditorView : Grid
     private const double TextEditorMinimumHeightDip = 44;
     private const double DragThresholdDip = 4.0;
     private const double HitToleranceDip = 5.0;
+    private const double HandleSizeDip = 8.0;
+    private const double HandleHitRadiusDip = 8.0;
 
     private readonly AnnotationDocument _document;
     private readonly Border _textEditorHost;
@@ -45,6 +47,7 @@ public sealed class EditorView : Grid
     private Annotation? _dragOriginal;
     private Annotation? _dragPreview;
     private RectD _dragOriginalBounds;
+    private ResizeHandle _resizeHandle;
 
     private bool _isEditingText;
     private PointD _textAnchor;
@@ -353,6 +356,10 @@ public sealed class EditorView : Grid
         if (TryGetDisplayedSelection(out Annotation? selected))
         {
             DrawSelectionOutline(dc, AnnotationRenderer.GetExactBounds(selected));
+            if (_activeTool == EditorTool.Select)
+            {
+                DrawResizeHandles(dc, selected);
+            }
         }
     }
 
@@ -394,6 +401,22 @@ public sealed class EditorView : Grid
 
         if (_activeTool == EditorTool.Select)
         {
+            // Größengriffe der aktuellen Auswahl haben Vorrang vor der Trefferprüfung,
+            // damit auch Griffe, die auf anderen Annotationen liegen, sicher ziehbar sind.
+            Annotation? selected = SelectedAnnotation;
+            if (selected is not null && TryHitResizeHandle(selected, imagePoint, out ResizeHandle handle))
+            {
+                _interaction = InteractionMode.Resizing;
+                _resizeHandle = handle;
+                _dragStart = imagePoint;
+                _dragOriginal = selected;
+                _dragPreview = selected;
+                CaptureMouse();
+                UpdateCursor(GetResizeCursor(handle));
+                e.Handled = true;
+                return;
+            }
+
             Annotation? hit = HitTest(imagePoint);
             SelectedAnnotationId = hit?.Id;
             if (hit is not null)
@@ -445,10 +468,22 @@ public sealed class EditorView : Grid
                 e.Handled = true;
                 break;
 
+            case InteractionMode.Resizing:
+                UpdateResizePreview(imagePoint, Keyboard.Modifiers.HasFlag(ModifierKeys.Shift));
+                e.Handled = true;
+                break;
+
             default:
                 if (_activeTool == EditorTool.Select)
                 {
-                    UpdateCursor(HitTest(imagePoint) is not null ? Cursors.SizeAll : Cursors.Arrow);
+                    if (TryHitSelectionHandle(imagePoint, out ResizeHandle hoverHandle))
+                    {
+                        UpdateCursor(GetResizeCursor(hoverHandle));
+                    }
+                    else
+                    {
+                        UpdateCursor(HitTest(imagePoint) is not null ? Cursors.SizeAll : Cursors.Arrow);
+                    }
                 }
 
                 break;
@@ -492,6 +527,24 @@ public sealed class EditorView : Grid
             if (preview is not null)
             {
                 // Replace ist ein No-Op, wenn keine Bewegung stattfand.
+                _document.Replace(preview);
+            }
+
+            InvalidateVisual();
+            e.Handled = true;
+            return;
+        }
+
+        if (_interaction == InteractionMode.Resizing)
+        {
+            UpdateResizePreview(imagePoint, Keyboard.Modifiers.HasFlag(ModifierKeys.Shift));
+            Annotation? preview = _dragPreview;
+            ResetPointerInteraction(releaseCapture: true);
+
+            // Zu kleine Ergebnisse (z. B. versehentliches Klicken ohne Ziehen) werden
+            // verworfen; die ursprüngliche Annotation bleibt dann unverändert.
+            if (preview is not null && IsLargeEnough(preview))
+            {
                 _document.Replace(preview);
             }
 
@@ -690,6 +743,67 @@ public sealed class EditorView : Grid
         InvalidateVisual();
     }
 
+    private void UpdateResizePreview(PointD current, bool constrain)
+    {
+        if (_dragOriginal is null || _screenshot is null)
+        {
+            return;
+        }
+
+        var imageBounds = new RectD(0, 0, _screenshot.PixelWidth, _screenshot.PixelHeight);
+        Annotation? resized = AnnotationResize.Resize(_dragOriginal, _resizeHandle, current, imageBounds, constrain);
+        if (resized is null)
+        {
+            return;
+        }
+
+        _dragPreview = resized;
+        InvalidateVisual();
+    }
+
+    /// <summary>
+    /// Prüft, ob ein Bildpunkt auf einem Größengriff der aktuellen Auswahl liegt.
+    /// Wird für die Cursorform beim Überfahren und für die Trefferprüfung beim Ziehen genutzt.
+    /// </summary>
+    internal bool TryHitSelectionHandle(PointD imagePoint, out ResizeHandle handle)
+    {
+        Annotation? selected = SelectedAnnotation;
+        if (selected is null)
+        {
+            handle = default;
+            return false;
+        }
+
+        return TryHitResizeHandle(selected, imagePoint, out handle);
+    }
+
+    private bool TryHitResizeHandle(Annotation annotation, PointD imagePoint, out ResizeHandle handle)
+    {
+        double radius = HandleHitRadiusDip / _zoom;
+        foreach (ResizeHandle candidate in AnnotationResize.GetHandles(annotation))
+        {
+            if (AnnotationResize.TryGetHandlePosition(annotation, candidate, out PointD position) &&
+                position.DistanceTo(imagePoint) <= radius)
+            {
+                handle = candidate;
+                return true;
+            }
+        }
+
+        handle = default;
+        return false;
+    }
+
+    private static Cursor GetResizeCursor(ResizeHandle handle)
+    {
+        return handle switch
+        {
+            ResizeHandle.TopLeft or ResizeHandle.BottomRight => Cursors.SizeNWSE,
+            ResizeHandle.TopRight or ResizeHandle.BottomLeft => Cursors.SizeNESW,
+            _ => Cursors.SizeAll,
+        };
+    }
+
     private Annotation? HitTest(PointD imagePoint)
     {
         double tolerance = HitToleranceDip / _zoom;
@@ -765,6 +879,35 @@ public sealed class EditorView : Grid
         dc.DrawRectangle(null, pen, rect);
     }
 
+    private void DrawResizeHandles(DrawingContext dc, Annotation annotation)
+    {
+        IReadOnlyList<ResizeHandle> handles = AnnotationResize.GetHandles(annotation);
+        if (handles.Count == 0)
+        {
+            return;
+        }
+
+        var fill = new SolidColorBrush(Color.FromRgb(241, 245, 249));
+        fill.Freeze();
+        var border = new SolidColorBrush(Color.FromRgb(47, 128, 237));
+        border.Freeze();
+        var pen = new Pen(border, 1.4);
+        pen.Freeze();
+
+        double half = HandleSizeDip / 2;
+        foreach (ResizeHandle handle in handles)
+        {
+            if (!AnnotationResize.TryGetHandlePosition(annotation, handle, out PointD position))
+            {
+                continue;
+            }
+
+            double x = position.X * _zoom;
+            double y = position.Y * _zoom;
+            dc.DrawRectangle(fill, pen, new Rect(x - half, y - half, HandleSizeDip, HandleSizeDip));
+        }
+    }
+
     private bool TryGetDisplayedSelection(out Annotation selected)
     {
         if (_dragPreview is not null && _dragOriginal is not null && _dragPreview.Id == _dragOriginal.Id)
@@ -794,6 +937,7 @@ public sealed class EditorView : Grid
         _dragOriginal = null;
         _dragPreview = null;
         _dragOriginalBounds = RectD.Empty;
+        _resizeHandle = default;
 
         if (releaseCapture && IsMouseCaptured)
         {
@@ -877,5 +1021,6 @@ public sealed class EditorView : Grid
         None,
         Drawing,
         Moving,
+        Resizing,
     }
 }

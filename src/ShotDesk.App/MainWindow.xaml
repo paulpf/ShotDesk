@@ -379,7 +379,7 @@
                                 ToolTipService.ShowOnDisabled="True"
                                 AutomationProperties.AutomationId="DeleteButton" />
 
-                        <TextBlock Text="Tipp: Umschalt beim Ziehen rastet Pfeile auf 45° und Rechtecke auf Quadrate."
+                        <TextBlock Text="Tipp: Im Auswahlwerkzeug verschiebt Ziehen die Annotation, die Griffe ändern die Größe. Umschalt rastet Pfeile auf 45° und Rechtecke auf Quadrate."
                                    TextWrapping="Wrap"
                                    Foreground="{StaticResource TextMutedBrush}"
                                    FontSize="11"

@@ -801,6 +801,59 @@ internal static class UiTests
         }
     }
 
+    public static void EditorView_DetectsResizeHandlesForSelection()
+    {
+        EnsureApplication();
+
+        var document = new AnnotationDocument();
+        var editor = new EditorView(document);
+        BitmapSource screenshot = IntegrationTests.CreateBackdrop(320, 200);
+        editor.LoadScreenshot(screenshot, zoom: 1.0);
+
+        // Rechteck: vier Eck-Griffe, keine Griffe in der Mitte oder außerhalb.
+        var rectangle = new RectangleAnnotation(new RectD(40, 50, 120, 80), ArgbColor.FromRgb(0xE5, 0x39, 0x35), 4);
+        document.Add(rectangle);
+        SetSelectedAnnotationId(editor, rectangle.Id);
+
+        Check.True(editor.TryHitSelectionHandle(new PointD(40, 50), out ResizeHandle handle) && handle == ResizeHandle.TopLeft,
+            "Linke obere Ecke muss den TopLeft-Griff treffen.");
+        Check.True(editor.TryHitSelectionHandle(new PointD(160, 50), out handle) && handle == ResizeHandle.TopRight,
+            "Rechte obere Ecke muss den TopRight-Griff treffen.");
+        Check.True(editor.TryHitSelectionHandle(new PointD(160, 130), out handle) && handle == ResizeHandle.BottomRight,
+            "Rechte untere Ecke muss den BottomRight-Griff treffen.");
+        Check.True(editor.TryHitSelectionHandle(new PointD(40, 130), out handle) && handle == ResizeHandle.BottomLeft,
+            "Linke untere Ecke muss den BottomLeft-Griff treffen.");
+        Check.True(editor.TryHitSelectionHandle(new PointD(45, 53), out handle) && handle == ResizeHandle.TopLeft,
+            "Ein Griff muss innerhalb seines Toleranzradius getroffen werden.");
+        Check.False(editor.TryHitSelectionHandle(new PointD(100, 90), out _),
+            "Die Mitte des Rechtecks darf nicht als Griff gelten.");
+        Check.False(editor.TryHitSelectionHandle(new PointD(60, 50), out _),
+            "Weit entfernt vom Eckpunkt darf kein Griff getroffen werden.");
+
+        // Pfeil: Griffe an Start und Ende, nicht in der Mitte.
+        var arrow = new ArrowAnnotation(new PointD(200, 40), new PointD(280, 150), ArgbColor.White, 4);
+        document.Add(arrow);
+        SetSelectedAnnotationId(editor, arrow.Id);
+        Check.True(editor.TryHitSelectionHandle(new PointD(200, 40), out handle) && handle == ResizeHandle.Start,
+            "Pfeilstart muss den Start-Griff treffen.");
+        Check.True(editor.TryHitSelectionHandle(new PointD(280, 150), out handle) && handle == ResizeHandle.End,
+            "Pfeilende muss den End-Griff treffen.");
+        Check.False(editor.TryHitSelectionHandle(new PointD(240, 95), out _),
+            "Die Pfeilmitte darf nicht als Griff gelten.");
+
+        // Text besitzt keine Größengriffe.
+        var text = new TextAnnotation(new PointD(20, 150), "Hinweis", ArgbColor.White, 24);
+        document.Add(text);
+        SetSelectedAnnotationId(editor, text.Id);
+        Check.False(editor.TryHitSelectionHandle(new PointD(20, 150), out _),
+            "Text darf keine Größengriffe besitzen.");
+
+        // Ohne Auswahl gibt es keine Griffe.
+        SetSelectedAnnotationId(editor, null);
+        Check.False(editor.TryHitSelectionHandle(new PointD(40, 50), out _),
+            "Ohne Auswahl darf kein Griff getroffen werden.");
+    }
+
     private static void EnsureApplication()
     {
         // WPF erlaubt pro Prozess nur eine Application-Instanz; alle UI-Tests teilen sie sich.
@@ -917,7 +970,7 @@ internal static class UiTests
         }
     }
 
-    private static void SetSelectedAnnotationId(EditorView editor, Guid id)
+    private static void SetSelectedAnnotationId(EditorView editor, Guid? id)
     {
         PropertyInfo property = typeof(EditorView).GetProperty(nameof(EditorView.SelectedAnnotationId))
             ?? throw new VerificationException("Eigenschaft SelectedAnnotationId wurde nicht gefunden.");

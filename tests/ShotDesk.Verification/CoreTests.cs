@@ -180,4 +180,100 @@ internal static class CoreTests
         Check.Equal(AnnotationDocument.HistoryLimit, undoSteps, "Die Historie darf höchstens 100 Schritte speichern.");
         Check.Equal(20, limited.Annotations.Count, "Nach 100 Undos müssen die ersten 20 Annotationen verbleiben.");
     }
+
+    public static void AnnotationResize_ResizesHandlesWithinBounds()
+    {
+        var bounds = new RectD(0, 0, 200, 150);
+        var color = ArgbColor.FromRgb(0x1E, 0x88, 0xE5);
+        var arrow = new ArrowAnnotation(new PointD(30, 40), new PointD(120, 100), color, 6);
+        var rectangle = new RectangleAnnotation(new RectD(20, 30, 60, 40), color, 4);
+        var text = new TextAnnotation(new PointD(10, 10), "Text", color, 24);
+
+        // Griffe und Positionen
+        Check.Equal(2, AnnotationResize.GetHandles(arrow).Count, "Ein Pfeil muss zwei Endpunkt-Griffe besitzen.");
+        Check.Equal(4, AnnotationResize.GetHandles(rectangle).Count, "Ein Rechteck muss vier Eck-Griffe besitzen.");
+        Check.Equal(0, AnnotationResize.GetHandles(text).Count, "Text darf keine Größengriffe besitzen.");
+        Check.True(AnnotationResize.TryGetHandlePosition(arrow, ResizeHandle.Start, out PointD startPosition) && startPosition == arrow.Start,
+            "Start-Griff des Pfeils muss am Startpunkt liegen.");
+        Check.True(AnnotationResize.TryGetHandlePosition(arrow, ResizeHandle.End, out PointD endPosition) && endPosition == arrow.End,
+            "End-Griff des Pfeils muss am Endpunkt liegen.");
+        Check.False(AnnotationResize.TryGetHandlePosition(arrow, ResizeHandle.TopLeft, out _),
+            "Ein Pfeil besitzt keine Eck-Griffe.");
+        Check.True(AnnotationResize.TryGetHandlePosition(rectangle, ResizeHandle.TopLeft, out PointD topLeft) && topLeft == new PointD(20, 30),
+            "TopLeft muss an der linken oberen Ecke liegen.");
+        Check.True(AnnotationResize.TryGetHandlePosition(rectangle, ResizeHandle.TopRight, out PointD topRight) && topRight == new PointD(80, 30),
+            "TopRight muss an der rechten oberen Ecke liegen.");
+        Check.True(AnnotationResize.TryGetHandlePosition(rectangle, ResizeHandle.BottomRight, out PointD bottomRight) && bottomRight == new PointD(80, 70),
+            "BottomRight muss an der rechten unteren Ecke liegen.");
+        Check.True(AnnotationResize.TryGetHandlePosition(rectangle, ResizeHandle.BottomLeft, out PointD bottomLeft) && bottomLeft == new PointD(20, 70),
+            "BottomLeft muss an der linken unteren Ecke liegen.");
+        Check.False(AnnotationResize.TryGetHandlePosition(rectangle, ResizeHandle.Start, out _),
+            "Ein Rechteck besitzt keine Strecken-Griffe.");
+
+        // Pfeil: Endpunkt ziehen, Startpunkt bleibt, Identität und Stil bleiben erhalten.
+        Annotation? resizedArrow = AnnotationResize.Resize(arrow, ResizeHandle.End, new PointD(180, 130), bounds, constrain: false);
+        Check.True(resizedArrow is ArrowAnnotation, "Das Ziehen des End-Griffs muss einen Pfeil liefern.");
+        var newArrow = (ArrowAnnotation)resizedArrow!;
+        Check.Equal(arrow.Id, newArrow.Id, "Größenänderung muss die Identität erhalten.");
+        Check.Equal(arrow.Start, newArrow.Start, "Der Startpunkt muss beim Ziehen des End-Griffs fixiert bleiben.");
+        Check.Equal(new PointD(180, 130), newArrow.End, "Der Endpunkt muss dem Zeiger folgen.");
+        Check.Equal(arrow.Color, newArrow.Color, "Die Farbe muss erhalten bleiben.");
+        Check.Equal(arrow.StrokeThickness, newArrow.StrokeThickness, "Die Linienstärke muss erhalten bleiben.");
+
+        var movedStart = (ArrowAnnotation)AnnotationResize.Resize(arrow, ResizeHandle.Start, new PointD(5, 5), bounds, constrain: false)!;
+        Check.Equal(new PointD(5, 5), movedStart.Start, "Der Startpunkt muss dem Zeiger folgen.");
+        Check.Equal(arrow.End, movedStart.End, "Der Endpunkt muss beim Ziehen des Start-Griffs fixiert bleiben.");
+
+        // Pfeil mit Umschalt-Rastung: 45°-Schritte vom fixierten Punkt aus.
+        var horizontal = (ArrowAnnotation)AnnotationResize.Resize(arrow, ResizeHandle.End, new PointD(180, 45), bounds, constrain: true)!;
+        Check.Equal(new PointD(180, 40), horizontal.End, "Umschalt muss den Pfeil auf die Waagerechte rasten.");
+
+        // Begrenzung auf das Bild.
+        var clampedArrow = (ArrowAnnotation)AnnotationResize.Resize(arrow, ResizeHandle.End, new PointD(500, -80), bounds, constrain: false)!;
+        Check.Equal(new PointD(200, 0), clampedArrow.End, "Der Endpunkt muss auf die Bildgrenzen begrenzt werden.");
+
+        // Rechteck: Ecke ziehen, gegenüberliegende Ecke bleibt fixiert.
+        var larger = (RectangleAnnotation)AnnotationResize.Resize(
+            rectangle, ResizeHandle.BottomRight, new PointD(150, 90), bounds, constrain: false)!;
+        Check.Equal(rectangle.Id, larger.Id, "Größenänderung muss die Identität des Rechtecks erhalten.");
+        Check.Equal(new RectD(20, 30, 130, 60), larger.Rect, "BottomRight muss die Größe von links oben aus ändern.");
+
+        var shifted = (RectangleAnnotation)AnnotationResize.Resize(
+            rectangle, ResizeHandle.TopLeft, new PointD(5, 10), bounds, constrain: false)!;
+        Check.Equal(new RectD(5, 10, 75, 60), shifted.Rect, "TopLeft muss die Größe von rechts unten aus ändern.");
+
+        var flipped = (RectangleAnnotation)AnnotationResize.Resize(
+            rectangle, ResizeHandle.BottomRight, new PointD(0, 0), bounds, constrain: false)!;
+        Check.Equal(new RectD(0, 0, 20, 30), flipped.Rect, "Über die feste Ecke hinaus muss das Rechteck normalisiert werden.");
+
+        var clampedRect = (RectangleAnnotation)AnnotationResize.Resize(
+            rectangle, ResizeHandle.TopRight, new PointD(400, -50), bounds, constrain: false)!;
+        Check.Equal(new RectD(20, 0, 180, 70), clampedRect.Rect, "Der Zeiger muss für das Rechteck auf das Bild begrenzt werden.");
+
+        // Quadrat mit Umschalt, inklusive Begrenzung durch den Bildrand.
+        var square = (RectangleAnnotation)AnnotationResize.Resize(
+            rectangle, ResizeHandle.BottomRight, new PointD(150, 60), new RectD(0, 0, 300, 300), constrain: true)!;
+        Check.Equal(new RectD(20, 30, 130, 130), square.Rect, "Umschalt muss ein Quadrat mit der größeren Ausdehnung erzeugen.");
+
+        var limitedSquare = (RectangleAnnotation)AnnotationResize.Resize(
+            rectangle, ResizeHandle.BottomRight, new PointD(150, 60), new RectD(0, 0, 300, 120), constrain: true)!;
+        Check.Equal(new RectD(20, 30, 90, 90), limitedSquare.Rect, "Das Quadrat muss vor dem Bildrand haltmachen.");
+
+        var flippedSquare = (RectangleAnnotation)AnnotationResize.Resize(
+            rectangle, ResizeHandle.BottomRight, new PointD(0, 0), bounds, constrain: true)!;
+        Check.Equal(new RectD(0, 10, 20, 20), flippedSquare.Rect, "Quadrat-Rastung muss auch beim Überqueren der festen Ecke gelten.");
+
+        // Nicht unterstützte Fälle.
+        Check.True(AnnotationResize.Resize(text, ResizeHandle.TopLeft, new PointD(50, 50), bounds, false) is null,
+            "Text darf nicht skaliert werden.");
+        Check.True(AnnotationResize.Resize(arrow, ResizeHandle.TopLeft, new PointD(50, 50), bounds, false) is null,
+            "Unpassender Griff muss null liefern.");
+        Check.True(AnnotationResize.Resize(rectangle, ResizeHandle.End, new PointD(50, 50), bounds, false) is null,
+            "Strecken-Griff darf für Rechtecke null liefern.");
+        Check.True(AnnotationResize.Resize(arrow, ResizeHandle.End, new PointD(double.NaN, 50), bounds, false) is null,
+            "Nicht-finite Zeigerkoordinaten müssen null liefern.");
+        Check.True(AnnotationResize.Resize(arrow, ResizeHandle.End, new PointD(50, 50), RectD.Empty, false) is null,
+            "Ohne gültige Bildgrenzen muss null geliefert werden.");
+        Check.Throws<ArgumentNullException>(() => AnnotationResize.GetHandles(null!), "Null-Annotation muss abgelehnt werden.");
+    }
 }
