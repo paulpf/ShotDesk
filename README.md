@@ -445,8 +445,10 @@ Kurzfassung des letzten Laufs (Release-Build, 2026-12-30, getrennte RDP-Sitzung)
 Zusätzlich wurden die portable EXE und der Installer praktisch geprüft (Start, Schließen,
 Einstellungsdatei inkl. `AutomaticUpdateCheck`, Einzelinstanz, stilles Installieren und
 Deinstallieren). Ein separater Lauf gegen die echte GitHub-API bestätigte Abruf,
-Asset-Wahl, Download und SHA-256-Prüfsumme des 0.3.0-Release-Assets (Details in
-[`docs/VERIFIKATION.md`](docs/VERIFIKATION.md)).
+Asset-Wahl, Download und SHA-256-Prüfsumme des 0.3.0-Release-Assets; nach Veröffentlichung
+von 0.4.0 wurden der Live-Check gegen das 0.4.0-Release sowie der reale Helferprozess
+bestätigt (portabler EXE-Selbstersatz und stilles Installer-Upgrade 0.3.0 → 0.4.0, jeweils
+mit Neustart; Details in [`docs/VERIFIKATION.md`](docs/VERIFIKATION.md)).
 
 ---
 
@@ -502,15 +504,17 @@ enthalten bzw. bekannt:
   und korrigiert DPI-Wechsel; dieses Szenario wurde mangels Multi-Monitor-Umgebung
   nicht praktisch geprüft.
 - **Plattform:** nur Windows x64; keine ARM64-Variante, nur deutsche Oberfläche.
-- **Updates:** Die Update-Funktion wurde programmatisch mit Fakes sowie über einen echten
-  API-/Download-Lauf gegen das 0.3.0-Release geprüft. Der komplette interaktive Ablauf
-  (automatische Prüfung mit echtem Hinweis, Dialog, Download aus der App, stiller
-  Installer-Lauf, portabler EXE-Selbstersatz und Neustart) konnte in der getrennten
-  RDP-Sitzung nicht am Bildschirm abgenommen werden; ein End-to-End-Update von 0.3.0 auf
-  0.4.0 ist erst nach Veröffentlichung von 0.4.0 in einer aktiven Sitzung möglich.
-  Unterstützt werden nur stabile Releases des Repositorys `paulpf/ShotDesk` – keine
-  Vorabversionen, keine Delta-Updates, kein Rollback und keine Proxy-Konfiguration in der
-  Oberfläche (es gilt die Systemeinstellung). Der Updater ist nicht signiert (siehe
+- **Updates:** Die Update-Funktion wurde programmatisch mit Fakes sowie über echte
+  API-/Download-Läufe geprüft; nach Veröffentlichung von 0.4.0 wurden zusätzlich der
+  reale Helferprozess auf den Release-Artefakten ausgeführt (portabler EXE-Selbstersatz
+  0.3.0 → 0.4.0 und stilles Installer-Upgrade 0.3.0 → 0.4.0, jeweils mit Neustart und
+  sauberer Deinstallation). Der Klick-Durchlauf in der Oberfläche (automatische Prüfung
+  mit echtem Hinweis, Update-Dialog, Download aus der App, Bestätigungs- und
+  Fehler-`MessageBox`n, Beenden ohne zweite Dirty-Abfrage) konnte in der getrennten
+  RDP-Sitzung nicht am Bildschirm abgenommen werden. Unterstützt werden nur stabile
+  Releases des Repositorys `paulpf/ShotDesk` – keine Vorabversionen, keine Delta-Updates,
+  kein Rollback und keine Proxy-Konfiguration in der Oberfläche (es gilt die
+  Systemeinstellung). Der Updater ist nicht signiert (siehe
   [Updates und Netzwerk](#updates-und-netzwerk)).
 - **Signierung/Verteilung:** keine Code-Signierung; Updates sind möglich, aber wie die App
   unsigniert und nur über HTTPS und SHA-256-Prüfsumme abgesichert; kein

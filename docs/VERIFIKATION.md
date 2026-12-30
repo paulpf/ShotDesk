@@ -2,7 +2,8 @@
 
 Stand: 2026-12-30. Alle Angaben beruhen auf tatsächlich ausgeführten Läufen in der
 unten beschriebenen Umgebung. Was nicht ausgeführt werden konnte, ist ausdrücklich
-als solches gekennzeichnet.
+als solches gekennzeichnet. Die Abschnitte „Nach Veröffentlichung von 0.4.0“ wurden
+nach dem Release ergänzt.
 
 ## Prüfumgebung
 
@@ -208,7 +209,56 @@ GitHub-API und das veröffentlichte 0.3.0-Release geprüft:
 Damit sind API-Abruf, JSON-Parsing, Digest-Auswertung, HTTPS-Download, Fortschritt und
 Integritätsprüfung einmal real gegen GitHub bestätigt. **Nicht** bestätigt ist damit der
 interaktive Update-Ablauf in der Oberfläche (Dialog, Helferprozess, Installer-Upgrade,
-portabler Selbstersatz, Neustart) – siehe nächster Abschnitt.
+portabler Selbstersatz, Neustart) – siehe die folgenden Abschnitte.
+
+## Nach Veröffentlichung von 0.4.0: Live-Check und realer Update-Helferlauf
+
+Das Release `v0.4.0` wurde am 2026-12-30 veröffentlicht
+(<https://github.com/paulpf/ShotDesk/releases/tag/v0.4.0>). Die beiden Assets hatten
+dieselben Größen und SHA-256-Prüfsummen wie die lokal gebauten und oben geprüften
+Artefakte (GitHub-API-`digest`: `sha256:4735b557…` für den Installer und
+`sha256:9c1e352f…` für die portable EXE). Anschließend wurden zwei weitere Läufe in
+derselben getrennten Sitzung ausgeführt (Skripte und Protokolle unter
+`C:\Users\Dev1\AppData\Local\Temp\opencode\`, nicht versioniert).
+
+### Live-Check des Update-Dienstes gegen das 0.4.0-Release
+
+`update-live-check` (Log `update-live-check-0.4.0.log`, Exitcode 0):
+
+- `GetCurrentVersion()` → `0.4.0`.
+- `CheckForUpdatesAsync(0.4.0)` → neueste Version `0.4.0`, `IsUpdateAvailable = false`,
+  `Release = null`.
+- `CheckForUpdatesAsync(0.2.0)` (simulierte ältere Version) → neueste Version `0.4.0`,
+  `IsUpdateAvailable = true`, Release `v0.4.0` mit 2 Assets.
+- Gewähltes portables Asset: `ShotDesk.exe`, 65.053.664 Bytes, Prüfsumme
+  `9c1e352fa845b065dd127036d005aa8427fb2347bebf65c8245bb8c5ad639bc8` (API-Digest).
+- `DownloadAsync` in einen temporären Ordner: Fortschrittsmeldungen bis 65.053.664
+  Bytes, Dauer 8,4 s, Ergebnis-SHA-256 `9c1e352f…`, identisch mit API-Digest und lokaler
+  Datei; keine `.partial`-Datei; Downloadordner anschließend gelöscht.
+
+### Realer Helferprozess und Upgrade 0.3.0 → 0.4.0
+
+`shotdesk-0.4.0-update-e2e.ps1` (Log `shotdesk-0.4.0-update-e2e.log`, Exitcode 0,
+`E2E_OK`) führte die veröffentlichte 0.4.0-EXE als Helfer mit `--apply-update` aus. Die
+0.3.0-Artefakte wurden dafür von GitHub geladen und über ihre SHA-256 geprüft. Als
+„alte“ laufende Anwendung diente jeweils ein kurzlebiger `ping`-Prozess, dessen PID der
+Helfer erhielt.
+
+| Prüfung | Vorgehen | Ergebnis |
+| --- | --- | --- |
+| Portable EXE-Selbstersatz | Kopie der veröffentlichten 0.3.0-EXE als Ziel, Kopie der 0.4.0-EXE als Helfer, Aufruf `--apply-update portable <Download> <Ziel-EXE> <PID>` | Helfer endete nach 4,3 s (Warten auf die alte PID) mit Exitcode 0; Ziel-EXE danach 0.4.0.0 mit SHA-256 `9C1E352F…`; die gestartete App erschien mit Titel „ShotDesk - Screenshot-Editor“ und ließ sich sauber schließen |
+| Installiertes Upgrade | 0.3.0-Installer still installiert (Dateiversion 0.3.0.0), dann Kopie der 0.4.0-EXE als Helfer mit `--apply-update installed <ShotDesk-Setup-0.4.0.exe> <installierte EXE> <PID>` | Helfer endete nach 6,2 s mit Exitcode 0; installierte EXE danach 0.4.0.0 (Produktversion `0.4.0+41a18f5…`, SHA-256 `9C1E352F…`); gestartete App mit Titel „ShotDesk - Screenshot-Editor“ ließ sich sauber schließen |
+| Deinstallation | `unins000.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART` | Exitcode 0; keine Rückstände (`Remaining=none`) |
+
+Damit sind der reale Helferprozess, das Warten auf das Ende der alten PID, der stille
+Inno-Setup-Lauf als Upgrade von 0.3.0 auf 0.4.0, der portable EXE-Selbstersatz und der
+Neustart der aktualisierten App auf den veröffentlichten Artefakten bestätigt. **Nicht**
+bestätigt bleibt die Verkettung in der Oberfläche selbst: Klick auf „Herunterladen und
+installieren“, Bestätigungs- und Dirty-`MessageBox`, Beenden ohne zweite Dirty-Abfrage,
+Start des Helfers durch `UpdateWindow`/`MainWindow` sowie das Aufräumen alter
+Arbeitsordner beim echten App-Start. Diese Teile sind durch UI-Tests mit Attrappen bzw.
+Code-Prüfung abgedeckt (das Aufräumen selbst zusätzlich durch `UpdateTests`); ein
+vollständiger Klick-Durchlauf in einer aktiven Sitzung steht weiter aus.
 
 ## Installer- und Startprüfung
 
@@ -298,15 +348,15 @@ sind daher **nicht als getestet** anzusehen:
     Installation, Fehlermeldungen des Helfers). Die Zustandslogik und die
     Dialoginhalte wurden mit Fake-Dienst und `DispatcherTimer` geprüft, die
     MessageBox-Pfade nur im Code nachvollzogen.
-12. **Echter Update-Ablauf in der App:** Herunterladen über die Oberfläche, Start des
-    Helferprozesses durch `UpdateWindow`, Warten auf die alte PID, stiller
-    Inno-Setup-Lauf als Upgrade einer bestehenden Installation, portabler
-    EXE-Selbstersatz, Neustart der aktualisierten App, „Beenden ohne zweite
-    Dirty-Abfrage“ und Aufräumen alter Arbeitsordner nach 24 Stunden. Geprüft wurden
-    die Bausteine (Kommando, Helfer-Ablauf mit Attrappen, Dateiersatz, Launcher,
-    Dialog-Verdrahtung bis zum Startaufruf) sowie die frische Silent-Installation und
-    Deinstallation des Installers; ein echtes Ende-zu-Ende-Update von 0.3.0 auf 0.4.0
-    ist erst nach Veröffentlichung von 0.4.0 und in einer aktiven Sitzung möglich.
+12. **Update-Ablauf in der Oberfläche:** Herunterladen über die Oberfläche, Bestätigungs-
+    und Dirty-`MessageBox`, Beenden ohne zweite Dirty-Abfrage, Start des Helfers durch
+    `UpdateWindow`/`MainWindow` sowie das Aufräumen alter Arbeitsordner beim echten
+    App-Start (die Cleanup-Funktion selbst ist in `UpdateTests` geprüft). Der reale
+    Helferprozess (Warten auf die alte PID, stiller Inno-Setup-Lauf als Upgrade 0.3.0 →
+    0.4.0, portabler EXE-Selbstersatz, Neustart der aktualisierten App) wurde nach
+    Veröffentlichung von 0.4.0 programmatisch auf den Release-Artefakten ausgeführt und
+    bestätigt (siehe Abschnitt „Nach Veröffentlichung von 0.4.0“); die Dialog-Verdrahtung
+    bis zum Helferstart ist mit Attrappen getestet.
 13. **Automatische Prüfung im echten App-Start mit realem Netzwerk:** Der reale
     API-/Download-Lauf wurde über ein separates Prüfprogramm gegen `UpdateService`
     durchgeführt (siehe oben); das Verhalten der gestarteten App nach drei Sekunden
