@@ -23,6 +23,16 @@ public partial class App : Application
 
         base.OnStartup(e);
 
+        // Der Update-Helfer läuft als Kopie der EXE im Temp-Ordner und muss deshalb
+        // vor der Einzelinstanz-Prüfung und ohne Hauptfenster abgearbeitet werden.
+        if (UpdateHelperCommand.IsApplyUpdateSwitch(e.Args))
+        {
+            Shutdown(RunUpdateHelper(e.Args));
+            return;
+        }
+
+        UpdateHelperLauncher.CleanupOldWorkDirectories();
+
         _singleInstanceMutex = new Mutex(initiallyOwned: true, SingleInstanceMutexName, out bool isFirstInstance);
         if (!isFirstInstance)
         {
@@ -62,6 +72,26 @@ public partial class App : Application
         }
 
         base.OnExit(e);
+    }
+
+    /// <summary>
+    /// Führt den Update-Auftrag des Helfermodus aus. Ungültige Argumente werden
+    /// gemeldet, statt still zu enden; der Rückgabewert wird zum Exitcode.
+    /// </summary>
+    private static int RunUpdateHelper(IReadOnlyList<string> arguments)
+    {
+        if (!UpdateHelperCommand.TryParse(arguments, out UpdateHelperCommand? command) || command is null)
+        {
+            MessageBox.Show(
+                "Die Update-Argumente sind ungültig. Das Update wurde nicht ausgeführt.\n\n" +
+                $"Bitte lade die neue Version bei Bedarf manuell von der Release-Seite herunter:\n{UpdateHelper.ReleasePageUrl}",
+                "ShotDesk – Update fehlgeschlagen",
+                MessageBoxButton.OK,
+                MessageBoxImage.Error);
+            return 1;
+        }
+
+        return UpdateHelper.Run(command);
     }
 
     private static void OnDispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)

@@ -1,3 +1,5 @@
+using System.ComponentModel;
+using System.Diagnostics;
 using System.IO;
 using System.Net;
 using System.Net.Http;
@@ -465,6 +467,394 @@ internal static class UpdateTests
             Check.False(Directory.Exists(cancelledDirectory) && Directory.EnumerateFiles(cancelledDirectory).Any(),
                 "Bei bereits abgebrochenem Token dürfen keine Dateien entstehen.");
         });
+    }
+
+    public static void UpdateInstallation_DetectsInstallationKind(string outputDirectory)
+    {
+        string root = CreateTempDirectory(outputDirectory, "update-installation");
+        string portableDirectory = Path.Combine(root, "portable");
+        Directory.CreateDirectory(portableDirectory);
+        string portableExe = Path.Combine(portableDirectory, "ShotDesk.exe");
+        File.WriteAllText(portableExe, "exe");
+
+        UpdateInstallation portable = UpdateInstallation.Detect(portableExe);
+        Check.Equal(UpdateInstallationKind.Portable, portable.Kind, "Ohne unins000.exe muss die Kopie portabel sein.");
+        Check.Equal(portableExe, portable.ExecutablePath, "Pfad der laufenden EXE muss erhalten bleiben.");
+        Check.Equal(portableDirectory, portable.InstallDirectory, "Installationsordner muss das Verzeichnis der EXE sein.");
+        Check.False(portable.IsInstalled, "Portable Kopie darf nicht als installiert gelten.");
+
+        File.WriteAllText(Path.Combine(portableDirectory, UpdateInstallation.UninstallerFileName), "unins");
+        UpdateInstallation installed = UpdateInstallation.Detect(portableExe);
+        Check.Equal(UpdateInstallationKind.Installed, installed.Kind, "Mit unins000.exe muss die Kopie installiert sein.");
+        Check.True(installed.IsInstalled, "Installierte Kopie muss als installiert gelten.");
+        Check.Equal(portableExe, installed.ExecutablePath, "Pfad muss auch installiert erhalten bleiben.");
+
+        // Relative Pfade werden auf absolute Pfade aufgelöst; die Existenz der EXE ist nicht nötig.
+        UpdateInstallation relative = UpdateInstallation.Detect("ShotDesk.exe");
+        Check.True(Path.IsPathFullyQualified(relative.ExecutablePath), "Erkannter Pfad muss absolut sein.");
+        Check.Equal(Path.GetFullPath("ShotDesk.exe"), relative.ExecutablePath, "Relativer Pfad muss aufgelöst werden.");
+
+        // Ohne Argument zählt die laufende Prozessdatei.
+        UpdateInstallation current = UpdateInstallation.Detect();
+        Check.Equal(Path.GetFullPath(Environment.ProcessPath!), current.ExecutablePath, "Ohne Argument muss der laufende Prozess verwendet werden.");
+        Check.True(Path.IsPathFullyQualified(current.ExecutablePath), "Laufender Prozesspfad muss absolut sein.");
+
+        Check.Throws<UpdateException>(() => UpdateInstallation.Detect("ungültig\0pfad"), "Pfad mit Nullzeichen muss UpdateException liefern.");
+    }
+
+    public static void UpdateHelperCommand_BuildsAndParsesArguments()
+    {
+        string download = Path.Combine(Path.GetTempPath(), "ShotDesk", "update.exe");
+        string target = Path.Combine(Path.GetTempPath(), "ShotDesk", "app", "ShotDesk.exe");
+
+        UpdateHelperCommand command = UpdateHelperCommand.Create(UpdateInstallationKind.Installed, download, target, 4242);
+        IReadOnlyList<string> arguments = command.ToArguments();
+        Check.Equal(5, arguments.Count, "Ein Update-Auftrag muss aus fünf Argumenten bestehen.");
+        Check.Equal("--apply-update", arguments[0], "Erstes Argument muss der Schalter sein.");
+        Check.Equal("installed", arguments[1], "Installierte Kopie muss den Modus installed verwenden.");
+        Check.Equal(download, arguments[2], "Download-Pfad muss übergeben werden.");
+        Check.Equal(target, arguments[3], "Ziel-EXE muss übergeben werden.");
+        Check.Equal("4242", arguments[4], "PID muss übertragen werden.");
+
+        Check.True(UpdateHelperCommand.IsApplyUpdateSwitch(arguments), "Eigene Argumente müssen als Update-Auftrag erkannt werden.");
+        Check.True(UpdateHelperCommand.IsApplyUpdateSwitch(["--APPLY-UPDATE"]), "Schalter muss ohne Groß-/Kleinschreibung erkannt werden.");
+        Check.False(UpdateHelperCommand.IsApplyUpdateSwitch([]), "Leere Argumente sind kein Update-Auftrag.");
+        Check.False(UpdateHelperCommand.IsApplyUpdateSwitch(null), "Fehlende Argumente sind kein Update-Auftrag.");
+        Check.False(UpdateHelperCommand.IsApplyUpdateSwitch(["anderer-schalter"]), "Fremder Schalter ist kein Update-Auftrag.");
+
+        Check.True(UpdateHelperCommand.TryParse(arguments, out UpdateHelperCommand? parsed), "Eigene Argumente müssen parsebar sein.");
+        Check.Equal(command, parsed, "Hin- und Rückweg muss denselben Auftrag liefern.");
+
+        Check.True(UpdateHelperCommand.TryParse(["--apply-update", "portable", download, target, "1"], out UpdateHelperCommand? portable), "Portabler Auftrag muss parsebar sein.");
+        Check.Equal(UpdateInstallationKind.Portable, portable!.Kind, "Modus portable muss erkannt werden.");
+        Check.True(UpdateHelperCommand.TryParse(["--APPLY-UPDATE", "INSTALLED", download, target, "7"], out _), "Schalter und Modus müssen ohne Groß-/Kleinschreibung gültig sein.");
+
+        Check.False(UpdateHelperCommand.TryParse(["--apply-update", "installed", download, target, "0"], out UpdateHelperCommand? invalidPid) && invalidPid is null, "PID 0 ist ungültig.");
+        Check.False(UpdateHelperCommand.TryParse(["--apply-update", "installed", download, target, "-3"], out _), "Negative PID ist ungültig.");
+        Check.False(UpdateHelperCommand.TryParse(["--apply-update", "installed", download, target, "abc"], out _), "Nicht-numerische PID ist ungültig.");
+        Check.False(UpdateHelperCommand.TryParse(["--apply-update", "unbekannt", download, target, "1"], out _), "Unbekannter Modus ist ungültig.");
+        Check.False(UpdateHelperCommand.TryParse(["--apply-update", "installed", "relativ.exe", target, "1"], out _), "Relativer Download-Pfad ist ungültig.");
+        Check.False(UpdateHelperCommand.TryParse(["--apply-update", "installed", download, "relativ.exe", "1"], out _), "Relativer Zielpfad ist ungültig.");
+        Check.False(UpdateHelperCommand.TryParse(["--apply-update", "installed", download, target], out _), "Zu wenige Argumente sind ungültig.");
+        Check.False(UpdateHelperCommand.TryParse(["--apply-update", "installed", download, target, "1", "extra"], out _), "Zu viele Argumente sind ungültig.");
+        Check.False(UpdateHelperCommand.TryParse(["--anderer-schalter", "installed", download, target, "1"], out _), "Fremder Schalter ist ungültig.");
+        Check.False(UpdateHelperCommand.TryParse(["installed", download, target, "1"], out _), "Fehlender Schalter ist ungültig.");
+        Check.False(UpdateHelperCommand.TryParse(null, out _), "Fehlende Argumentliste ist ungültig.");
+
+        Check.Throws<ArgumentException>(() => UpdateHelperCommand.Create(UpdateInstallationKind.Installed, "relativ.exe", target, 1), "Relative Download-Pfade müssen abgelehnt werden.");
+        Check.Throws<ArgumentException>(() => UpdateHelperCommand.Create(UpdateInstallationKind.Installed, download, "relativ.exe", 1), "Relative Zielpfade müssen abgelehnt werden.");
+        Check.Throws<ArgumentOutOfRangeException>(() => UpdateHelperCommand.Create(UpdateInstallationKind.Installed, download, target, 0), "PID 0 muss abgelehnt werden.");
+        Check.Throws<ArgumentOutOfRangeException>(() => UpdateHelperCommand.Create((UpdateInstallationKind)99, download, target, 5), "Unbekannte Installationsart muss abgelehnt werden.");
+    }
+
+    public static void UpdateHelper_AppliesPortableAndInstalledUpdates(string outputDirectory)
+    {
+        RunAsync(async () =>
+        {
+            string root = CreateTempDirectory(outputDirectory, "update-helper");
+            string downloadDirectory = Path.Combine(root, "download");
+            Directory.CreateDirectory(downloadDirectory);
+            string source = Path.Combine(downloadDirectory, "ShotDesk.exe");
+            File.WriteAllText(source, "neue Version");
+            string targetDirectory = Path.Combine(root, "app");
+            Directory.CreateDirectory(targetDirectory);
+            string target = Path.Combine(targetDirectory, "ShotDesk.exe");
+            File.WriteAllText(target, "alte Version");
+
+            // Portable Kopie: warten, EXE ersetzen, starten – kein Installer.
+            var portable = UpdateHelperCommand.Create(UpdateInstallationKind.Portable, source, target, 1234);
+            var events = new List<string>();
+            await UpdateHelper.ApplyAsync(
+                portable,
+                (pid, timeout, _) =>
+                {
+                    events.Add($"wait:{pid}:{timeout.TotalSeconds}");
+                    return Task.FromResult(true);
+                },
+                (_, _) =>
+                {
+                    events.Add("installer");
+                    return Task.FromResult(0);
+                },
+                path => events.Add($"start:{path}"),
+                TimeSpan.FromSeconds(3));
+
+            Check.Equal("neue Version", File.ReadAllText(target), "Portable EXE muss durch die neue Datei ersetzt werden.");
+            Check.Equal(2, events.Count, "Portabler Ablauf besteht aus Warten und Starten.");
+            Check.Equal("wait:1234:3", events[0], "Zuerst muss auf das Ende der alten Instanz gewartet werden.");
+            Check.Equal($"start:{target}", events[1], "Danach muss die Ziel-EXE gestartet werden.");
+
+            // Installierte Kopie: warten, Installer ausführen, starten – die EXE wird nicht direkt ersetzt.
+            File.WriteAllText(target, "alte Version");
+            var installed = UpdateHelperCommand.Create(UpdateInstallationKind.Installed, source, target, 4321);
+            events.Clear();
+            await UpdateHelper.ApplyAsync(
+                installed,
+                (pid, _, _) =>
+                {
+                    events.Add($"wait:{pid}");
+                    return Task.FromResult(true);
+                },
+                (path, _) =>
+                {
+                    events.Add($"installer:{path}");
+                    return Task.FromResult(0);
+                },
+                path => events.Add($"start:{path}"),
+                TimeSpan.FromSeconds(3));
+
+            Check.Equal(3, events.Count, "Installierter Ablauf besteht aus Warten, Installer und Starten.");
+            Check.Equal("wait:4321", events[0], "Zuerst muss auf das Ende der alten Instanz gewartet werden.");
+            Check.Equal($"installer:{source}", events[1], "Der Installer muss mit der heruntergeladenen Datei gestartet werden.");
+            Check.Equal($"start:{target}", events[2], "Danach muss die Ziel-EXE gestartet werden.");
+            Check.Equal("alte Version", File.ReadAllText(target), "Der Helfer selbst darf die installierte EXE nicht ersetzen.");
+
+            // Installer endet mit Fehlercode: kein Start der Anwendung.
+            events.Clear();
+            UpdateException installerFailure = await ThrowsAsync<UpdateException>(
+                () => UpdateHelper.ApplyAsync(
+                    installed,
+                    (_, _, _) => Task.FromResult(true),
+                    (_, _) => Task.FromResult(5),
+                    _ => events.Add("start"),
+                    TimeSpan.FromSeconds(3)),
+                "Exitcode ungleich 0 muss als UpdateException gemeldet werden.");
+            Check.True(installerFailure.Message.Contains("5", StringComparison.Ordinal), "Meldung muss den Exitcode nennen.");
+            Check.Equal(0, events.Count, "Nach einem Installerfehler darf die Anwendung nicht gestartet werden.");
+
+            // Alte Instanz beendet sich nicht: Abbruch, keine weiteren Schritte.
+            events.Clear();
+            UpdateException stillRunning = await ThrowsAsync<UpdateException>(
+                () => UpdateHelper.ApplyAsync(
+                    portable,
+                    (_, _, _) => Task.FromResult(false),
+                    (_, _) =>
+                    {
+                        events.Add("installer");
+                        return Task.FromResult(0);
+                    },
+                    _ => events.Add("start"),
+                    TimeSpan.FromSeconds(3)),
+                "Nicht beendete Instanz muss zum Abbruch führen.");
+            Check.True(stillRunning.Message.Contains("nicht rechtzeitig", StringComparison.Ordinal), "Meldung muss die Zeitüberschreitung nennen.");
+            Check.Equal(0, events.Count, "Nach Zeitüberschreitung darf nichts ausgeführt werden.");
+
+            // Portable Kopie mit fehlender Download-Datei: kein Start.
+            events.Clear();
+            var missingSource = UpdateHelperCommand.Create(
+                UpdateInstallationKind.Portable,
+                Path.Combine(root, "fehlt.exe"),
+                target,
+                99);
+            UpdateException missing = await ThrowsAsync<UpdateException>(
+                () => UpdateHelper.ApplyAsync(
+                    missingSource,
+                    (_, _, _) => Task.FromResult(true),
+                    (_, _) => Task.FromResult(0),
+                    _ => events.Add("start"),
+                    TimeSpan.FromSeconds(3)),
+                "Fehlende Update-Datei muss gemeldet werden.");
+            Check.True(missing.Message.Contains("nicht gefunden", StringComparison.Ordinal), "Meldung muss die fehlende Datei nennen.");
+            Check.Equal(0, events.Count, "Ohne Update-Datei darf die Anwendung nicht gestartet werden.");
+
+            // Fehler beim Starten der Ziel-EXE wird als UpdateException gemeldet.
+            UpdateException startFailure = await ThrowsAsync<UpdateException>(
+                () => UpdateHelper.ApplyAsync(
+                    installed,
+                    (_, _, _) => Task.FromResult(true),
+                    (_, _) => Task.FromResult(0),
+                    _ => throw new Win32Exception("Start verweigert"),
+                    TimeSpan.FromSeconds(3)),
+                "Startfehler muss als UpdateException ankommen.");
+            Check.True(startFailure.Message.Contains("nicht gestartet", StringComparison.Ordinal), "Meldung muss den Startfehler nennen.");
+            Check.True(startFailure.InnerException is Win32Exception, "Ursprünglicher Startfehler muss erhalten bleiben.");
+        });
+    }
+
+    public static void UpdateHelper_WaitsAndRunsProcessesWithLimits()
+    {
+        RunAsync(async () =>
+        {
+            int currentPid = Environment.ProcessId;
+            Check.False(
+                await UpdateHelper.WaitForProcessExitAsync(currentPid, TimeSpan.FromMilliseconds(100)),
+                "Laufender Prozess darf nach Zeitlimit nicht als beendet gelten.");
+            Check.True(
+                await UpdateHelper.WaitForProcessExitAsync(int.MaxValue, TimeSpan.FromSeconds(1)),
+                "Nicht vorhandener Prozess muss sofort als beendet gelten.");
+            Check.True(
+                await UpdateHelper.WaitForProcessExitAsync(0, TimeSpan.FromSeconds(1)),
+                "PID 0 muss als bereits beendet gelten.");
+
+            using var canceled = new CancellationTokenSource();
+            canceled.Cancel();
+            await ThrowsAsync<OperationCanceledException>(
+                () => UpdateHelper.WaitForProcessExitAsync(currentPid, TimeSpan.FromSeconds(5), canceled.Token),
+                "Abbruch durch den Aufrufer muss OperationCanceledException liefern.");
+
+            string cmd = Environment.GetEnvironmentVariable("ComSpec") ?? "cmd.exe";
+            using var shortProcess = Process.Start(new ProcessStartInfo
+            {
+                FileName = cmd,
+                Arguments = "/d /c exit 0",
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            }) ?? throw new VerificationException("Kurzlebiger Testprozess konnte nicht gestartet werden.");
+            Check.True(
+                await UpdateHelper.WaitForProcessExitAsync(shortProcess.Id, TimeSpan.FromSeconds(10)),
+                "Endender Prozess muss als beendet erkannt werden.");
+
+            int exitCode = await UpdateHelper.RunProcessAndWaitAsync(cmd, "/d /c exit 7", TimeSpan.FromSeconds(10));
+            Check.Equal(7, exitCode, "Exitcode des Prozesses muss zurückgegeben werden.");
+
+            UpdateException timeout = await ThrowsAsync<UpdateException>(
+                () => UpdateHelper.RunProcessAndWaitAsync(cmd, "/d /c ping -n 6 127.0.0.1 > nul", TimeSpan.FromMilliseconds(250)),
+                "Prozess, der das Zeitlimit überschreitet, muss abgebrochen werden.");
+            Check.True(timeout.Message.Contains("nicht rechtzeitig", StringComparison.Ordinal), "Meldung muss die Zeitüberschreitung nennen.");
+
+            string missingProgram = Path.Combine(Path.GetTempPath(), $"gibt-es-nicht-{Guid.NewGuid():N}.exe");
+            await ThrowsAsync<UpdateException>(
+                () => UpdateHelper.RunProcessAndWaitAsync(missingProgram, string.Empty, TimeSpan.FromSeconds(2)),
+                "Fehlende Programmdatei muss UpdateException liefern.");
+
+            Check.Equal(
+                "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER",
+                UpdateHelper.InstallerArguments,
+                "Stille Installer-Argumente müssen unverändert bleiben.");
+        });
+    }
+
+    public static void UpdateHelper_ReplacesExecutableWithRetries(string outputDirectory)
+    {
+        string root = CreateTempDirectory(outputDirectory, "update-replace");
+        string source = Path.Combine(root, "neu.exe");
+        string target = Path.Combine(root, "ShotDesk.exe");
+        File.WriteAllText(source, "neu");
+        File.WriteAllText(target, "alt");
+
+        UpdateHelper.ReplaceExecutable(source, target, retryDelay: TimeSpan.FromMilliseconds(1));
+        Check.Equal("neu", File.ReadAllText(target), "Ziel-EXE muss durch die neue Datei ersetzt werden.");
+        Check.Equal("neu", File.ReadAllText(source), "Quelldatei muss unverändert erhalten bleiben.");
+        Check.Equal(2, Directory.GetFiles(root).Length, "Es dürfen keine Hilfsdateien im Ordner bleiben.");
+
+        Check.Throws<UpdateException>(
+            () => UpdateHelper.ReplaceExecutable(Path.Combine(root, "fehlt.exe"), target),
+            "Fehlende Quelle muss UpdateException liefern.");
+        Check.Throws<ArgumentException>(
+            () => UpdateHelper.ReplaceExecutable(source, " "),
+            "Fehlender Zielpfad muss abgelehnt werden.");
+        Check.Throws<ArgumentOutOfRangeException>(
+            () => UpdateHelper.ReplaceExecutable(source, target, maxAttempts: 0),
+            "Null Versuche müssen abgelehnt werden.");
+
+        using (var canceled = new CancellationTokenSource())
+        {
+            canceled.Cancel();
+            Check.Throws<OperationCanceledException>(
+                () => UpdateHelper.ReplaceExecutable(source, target, cancellationToken: canceled.Token),
+                "Abbruch durch den Aufrufer muss OperationCanceledException liefern.");
+        }
+
+        // Gesperrte Zieldatei: nach allen Versuchen Fehlermeldung, kein beschädigter Inhalt.
+        File.WriteAllText(target, "alt");
+        using (var blocked = new FileStream(target, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            UpdateException locked = Check.Throws<UpdateException>(
+                () => UpdateHelper.ReplaceExecutable(source, target, maxAttempts: 3, retryDelay: TimeSpan.FromMilliseconds(5)),
+                "Gesperrte Ziel-EXE muss nach allen Versuchen UpdateException liefern.");
+            Check.True(locked.Message.Contains("nicht ersetzt", StringComparison.Ordinal), "Meldung muss das fehlgeschlagene Ersetzen nennen.");
+        }
+
+        Check.Equal("alt", File.ReadAllText(target), "Gesperrte Datei darf nicht beschädigt werden.");
+
+        // Wird die Sperre während der Wiederholungen freigegeben, gelingt das Ersetzen noch.
+        FileStream retryLock = new(target, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        Task release = Task.Run(async () =>
+        {
+            await Task.Delay(150);
+            retryLock.Dispose();
+        });
+
+        try
+        {
+            Task.Run(() => UpdateHelper.ReplaceExecutable(
+                source,
+                target,
+                maxAttempts: 40,
+                retryDelay: TimeSpan.FromMilliseconds(50))).GetAwaiter().GetResult();
+        }
+        finally
+        {
+            release.GetAwaiter().GetResult();
+        }
+
+        Check.Equal("neu", File.ReadAllText(target), "Nach Freigabe muss das Ersetzen im Wiederholungsversuch gelingen.");
+    }
+
+    public static void UpdateHelperLauncher_PreparesCleansAndStarts(string outputDirectory)
+    {
+        string root = CreateTempDirectory(outputDirectory, "update-launcher");
+        string tempRoot = Path.Combine(root, "temp");
+        Directory.CreateDirectory(tempRoot);
+        var version = new SoftwareVersion(0, 4, 0);
+
+        string workDirectory = UpdateHelperLauncher.CreateWorkDirectory(version, tempRoot);
+        string expectedRoot = Path.Combine(tempRoot, "ShotDesk", "Update");
+        Check.Equal(expectedRoot, Path.GetDirectoryName(workDirectory), "Arbeitsordner muss unter <Temp>\\ShotDesk\\Update liegen.");
+        Check.True(Path.GetFileName(workDirectory).StartsWith("0.4.0-", StringComparison.Ordinal), "Ordnername muss Version und Kennung enthalten.");
+        Check.True(Directory.Exists(workDirectory), "Arbeitsordner muss angelegt sein.");
+        Check.True(
+            workDirectory != UpdateHelperLauncher.CreateWorkDirectory(version, tempRoot),
+            "Jeder Update-Lauf muss einen eigenen Arbeitsordner erhalten.");
+
+        string downloadDirectory = UpdateHelperLauncher.GetDownloadDirectory(workDirectory);
+        Check.Equal(Path.Combine(workDirectory, "download"), downloadDirectory, "Download-Ordner muss im Arbeitsordner liegen.");
+
+        string fakeCurrentExe = Path.Combine(root, "aktuell", "ShotDesk.exe");
+        Directory.CreateDirectory(Path.GetDirectoryName(fakeCurrentExe)!);
+        File.WriteAllBytes(fakeCurrentExe, [1, 2, 3, 4]);
+        string helperPath = UpdateHelperLauncher.PrepareHelperExecutable(workDirectory, fakeCurrentExe);
+        Check.Equal(Path.Combine(workDirectory, "helper", "ShotDesk.exe"), helperPath, "Helfer muss als Kopie im Unterordner helper liegen.");
+        Check.True(File.ReadAllBytes(helperPath).AsSpan().SequenceEqual(new byte[] { 1, 2, 3, 4 }), "Helfer muss eine identische Kopie der laufenden EXE sein.");
+
+        UpdateHelperCommand command = UpdateHelperCommand.Create(
+            UpdateInstallationKind.Portable,
+            Path.Combine(downloadDirectory, "ShotDesk.exe"),
+            fakeCurrentExe,
+            777);
+        ProcessStartInfo startInfo = UpdateHelperLauncher.CreateHelperStartInfo(helperPath, command);
+        Check.Equal(helperPath, startInfo.FileName, "Helfer muss direkt gestartet werden.");
+        Check.Equal(Path.GetDirectoryName(helperPath), startInfo.WorkingDirectory, "Arbeitsverzeichnis muss der Helfer-Ordner sein.");
+        Check.False(startInfo.UseShellExecute, "Helfer muss ohne Shell gestartet werden.");
+        Check.True(startInfo.ArgumentList.SequenceEqual(command.ToArguments()), "Argumente müssen einzeln übergeben werden.");
+
+        Check.Throws<UpdateException>(
+            () => UpdateHelperLauncher.PrepareHelperExecutable(workDirectory, Path.Combine(root, "fehlt", "ShotDesk.exe")),
+            "Fehlende laufende EXE muss UpdateException liefern.");
+        Check.Throws<UpdateException>(
+            () => UpdateHelperLauncher.LaunchHelper(Path.Combine(root, "fehlt", "ShotDesk.exe"), command),
+            "Fehlender Helfer muss UpdateException liefern.");
+
+        // Aufräumen: nur alte Arbeitsordner werden entfernt, frische bleiben liegen.
+        string oldDirectory = Path.Combine(expectedRoot, "alt-1");
+        string freshDirectory = Path.Combine(expectedRoot, "neu-1");
+        Directory.CreateDirectory(Path.Combine(oldDirectory, "download"));
+        File.WriteAllText(Path.Combine(oldDirectory, "download", "ShotDesk.exe"), "alt");
+        Directory.CreateDirectory(freshDirectory);
+        Directory.SetLastWriteTimeUtc(oldDirectory, DateTime.UtcNow - TimeSpan.FromHours(3));
+        Directory.SetLastWriteTimeUtc(freshDirectory, DateTime.UtcNow);
+
+        int removed = UpdateHelperLauncher.CleanupOldWorkDirectories(TimeSpan.FromHours(1), tempRoot);
+        Check.Equal(1, removed, "Genau ein alter Arbeitsordner muss entfernt werden.");
+        Check.False(Directory.Exists(oldDirectory), "Alter Arbeitsordner muss gelöscht sein.");
+        Check.True(Directory.Exists(freshDirectory), "Frischer Arbeitsordner muss erhalten bleiben.");
+        Check.Equal(
+            0,
+            UpdateHelperLauncher.CleanupOldWorkDirectories(TimeSpan.FromHours(1), Path.Combine(root, "gibt-es-nicht")),
+            "Ohne Basisordner darf das Aufräumen nichts tun.");
+        Check.Throws<ArgumentOutOfRangeException>(
+            () => UpdateHelperLauncher.CleanupOldWorkDirectories(TimeSpan.FromSeconds(-1), tempRoot),
+            "Negatives Mindestalter muss abgelehnt werden.");
     }
 
     private static async Task<UpdateException> ExpectDownloadErrorAsync(
