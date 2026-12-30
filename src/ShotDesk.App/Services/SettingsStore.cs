@@ -192,6 +192,7 @@ public sealed class SettingsStore
             CaptureTarget = captureTarget,
             CaptureDelaySeconds = dto.CaptureDelaySeconds ?? 0,
             IncludeCursor = dto.IncludeCursor ?? false,
+            AutomaticUpdateCheck = dto.AutomaticUpdateCheck ?? true,
             LastDirectory = dto.LastDirectory,
             StyleColor = color,
             StrokeThickness = dto.StrokeThickness ?? 4,
@@ -212,6 +213,7 @@ public sealed class SettingsStore
             CaptureTarget = settings.CaptureTarget.ToString(),
             CaptureDelaySeconds = settings.CaptureDelaySeconds,
             IncludeCursor = settings.IncludeCursor,
+            AutomaticUpdateCheck = settings.AutomaticUpdateCheck,
             LastDirectory = settings.LastDirectory,
             StyleColor = settings.StyleColor.ToHex(),
             StrokeThickness = settings.StrokeThickness,
@@ -240,6 +242,8 @@ public sealed class SettingsStore
         public int? CaptureDelaySeconds { get; set; }
 
         public bool? IncludeCursor { get; set; }
+
+        public bool? AutomaticUpdateCheck { get; set; }
 
         public string? LastDirectory { get; set; }
 

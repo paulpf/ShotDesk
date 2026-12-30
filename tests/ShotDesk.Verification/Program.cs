@@ -43,6 +43,7 @@ internal static class Program
             ("AnnotationDocument: Add/Undo/Redo/Replace/Remove/Limit", _ => CoreTests.AnnotationDocument_SupportsUndoRedoAndHistoryLimit()),
             ("AnnotationResize: Größengriffe, Rastung und Bildbegrenzung", _ => CoreTests.AnnotationResize_ResizesHandlesWithinBounds()),
             ("Linie, Ellipse, Nummer: Grenzen, Verschieben und Kontrastfarbe", _ => CoreTests.LineEllipseAndNumber_ComputeBoundsAndTranslate()),
+            ("SoftwareVersion: Parsen, Suffixe und Vergleich", _ => UpdateTests.SoftwareVersion_ParsesAndCompares()),
             ("Hotkey: Modifikatoren, Tasten und Anzeige", _ => SettingsTests.HotkeyGesture_ValidatesAndFormats()),
             ("AppSettings: Normalisierung ungültiger Werte", _ => SettingsTests.AppSettings_NormalizesInvalidValues()),
             ("SettingsStore: JSON-Roundtrip und beschädigte Dateien", SettingsTests.SettingsStore_RoundTripsAndHandlesBrokenFiles),

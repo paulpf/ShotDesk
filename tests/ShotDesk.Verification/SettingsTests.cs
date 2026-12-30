@@ -62,6 +62,7 @@ internal static class SettingsTests
         Check.Equal(CaptureTarget.Region, defaults.CaptureTarget, "Standardmodus muss Bereich sein.");
         Check.Equal(0, defaults.CaptureDelaySeconds, "Standardverzögerung muss 0 sein.");
         Check.False(defaults.IncludeCursor, "Mauszeiger darf standardmäßig nicht mit aufgenommen werden.");
+        Check.True(defaults.AutomaticUpdateCheck, "Automatische Update-Prüfung muss standardmäßig aktiv sein.");
         Check.Equal(AppSettings.DefaultStyleColor, defaults.StyleColor, "Standardfarbe muss Rot sein.");
         Check.Equal(4.0, defaults.StrokeThickness, "Standard-Linienstärke muss 4 sein.");
         Check.Equal(24.0, defaults.FontSize, "Standard-Schriftgröße muss 24 sein.");
@@ -99,6 +100,7 @@ internal static class SettingsTests
             CaptureTarget = CaptureTarget.Window,
             CaptureDelaySeconds = 5,
             IncludeCursor = true,
+            AutomaticUpdateCheck = false,
             LastDirectory = "  C:\\Temp\\Bilder  ",
             StyleColor = new ArgbColor(255, 0x1E, 0x88, 0xE5),
             StrokeThickness = 6,
@@ -133,6 +135,7 @@ internal static class SettingsTests
             CaptureTarget = CaptureTarget.Window,
             CaptureDelaySeconds = 10,
             IncludeCursor = true,
+            AutomaticUpdateCheck = false,
             LastDirectory = root,
             StyleColor = new ArgbColor(255, 0x1E, 0x88, 0xE5),
             StrokeThickness = 8,
@@ -149,6 +152,7 @@ internal static class SettingsTests
         Check.True(json.Contains("\"HotkeyKey\": \"F12\"", StringComparison.Ordinal), "JSON muss die Hotkey-Taste lesbar enthalten.");
         Check.True(json.Contains("\"CaptureTarget\": \"Window\"", StringComparison.Ordinal), "JSON muss den Aufnahmemodus lesbar enthalten.");
         Check.True(json.Contains("\"IncludeCursor\": true", StringComparison.Ordinal), "JSON muss die Mauszeiger-Option lesbar enthalten.");
+        Check.True(json.Contains("\"AutomaticUpdateCheck\": false", StringComparison.Ordinal), "JSON muss die Update-Option lesbar enthalten.");
 
         SettingsLoadResult loaded = store.Load();
         Check.Equal<string?>(null, loaded.Warning, "Gültige Datei darf keine Warnung erzeugen.");
@@ -192,6 +196,13 @@ internal static class SettingsTests
         Check.True(partial.Settings.WindowMaximized, "Vorhandenes Fenster-Flag muss übernommen werden.");
         Check.Equal(CaptureTarget.Region, partial.Settings.CaptureTarget, "Fehlender Aufnahmemodus muss Bereich sein.");
         Check.False(partial.Settings.IncludeCursor, "Fehlende Mauszeiger-Option muss deaktiviert sein.");
+        Check.True(partial.Settings.AutomaticUpdateCheck, "Fehlende Update-Option muss in älteren Dateien aktiv sein.");
+
+        // Auch kleingeschriebene Update-Option aus von Hand bearbeiteten Dateien wird übernommen.
+        File.WriteAllText(filePath, "{\"hotkeyKey\": \"F9\", \"automaticUpdateCheck\": false}");
+        SettingsLoadResult updateDisabled = store.Load();
+        Check.Equal<string?>(null, updateDisabled.Warning, "Gültige Update-Option darf keine Warnung erzeugen.");
+        Check.False(updateDisabled.Settings.AutomaticUpdateCheck, "Deaktivierte Update-Option muss übernommen werden.");
 
         // Schreibfehler (Ziel ist ein Verzeichnis) dürfen nicht als Ausnahme entweichen.
         string directoryAsFile = Path.Combine(root, "ist-ein-ordner");

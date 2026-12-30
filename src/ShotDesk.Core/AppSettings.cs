@@ -42,6 +42,13 @@ public sealed record AppSettings
     /// <summary>Zeichnet den Mauszeiger an seiner Position beim Auslösen der Aufnahme mit ins Bild.</summary>
     public bool IncludeCursor { get; init; }
 
+    /// <summary>
+    /// Sucht beim Start automatisch nach Updates. Die manuelle Suche bleibt unabhängig
+    /// davon jederzeit möglich; bei <c>false</c> findet vor der manuellen Suche kein
+    /// Netzwerkzugriff statt.
+    /// </summary>
+    public bool AutomaticUpdateCheck { get; init; } = true;
+
     /// <summary>Zuletzt verwendeter Speicherordner; wird beim Start nur genutzt, wenn er existiert.</summary>
     public string? LastDirectory { get; init; }
 
