@@ -108,6 +108,27 @@
                        TextWrapping="Wrap"
                        Margin="0,12,0,0" />
 
+            <Border Background="{StaticResource BgDeepBrush}"
+                    BorderBrush="{StaticResource BorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="10"
+                    Padding="16,14,16,16"
+                    Margin="0,16,0,0">
+                <StackPanel>
+                    <TextBlock Text="UPDATES" Style="{StaticResource PanelHeaderStyle}" />
+                    <CheckBox x:Name="AutomaticUpdateCheckBox"
+                              Style="{StaticResource DarkCheckBox}"
+                              Content="Beim Start automatisch nach Updates suchen"
+                              AutomationProperties.AutomationId="UpdateAutomaticCheckBox" />
+                    <TextBlock Text="Dabei wird lediglich die GitHub-Release-Seite abgefragt. Eine manuelle Suche über die Statusleiste ist jederzeit möglich; Updates werden nie ungefragt installiert."
+                               Foreground="{StaticResource TextMutedBrush}"
+                               FontSize="12"
+                               LineHeight="18"
+                               TextWrapping="Wrap"
+                               Margin="0,10,0,0" />
+                </StackPanel>
+            </Border>
+
             <Grid Margin="0,18,0,0">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />

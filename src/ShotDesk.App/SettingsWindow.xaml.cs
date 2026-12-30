@@ -14,18 +14,22 @@ public partial class SettingsWindow : Window
 {
     private bool _isInitializing = true;
 
-    public SettingsWindow(HotkeyGesture currentHotkey)
+    public SettingsWindow(HotkeyGesture currentHotkey, bool automaticUpdateCheck = true)
     {
         InitializeComponent();
 
         KeyComboBox.ItemsSource = HotkeyCatalog.All;
         SetSelection(currentHotkey.IsValid ? currentHotkey : HotkeyGesture.Default);
+        AutomaticUpdateCheckBox.IsChecked = automaticUpdateCheck;
         _isInitializing = false;
         UpdatePreview();
     }
 
     /// <summary>Die bestätigte Auswahl; erst nach <see cref="Window.DialogResult"/> = <c>true</c> gesetzt.</summary>
     public HotkeyGesture? SelectedHotkey { get; private set; }
+
+    /// <summary>Die aktuell im Dialog eingestellte Option „Beim Start automatisch nach Updates suchen“.</summary>
+    public bool AutomaticUpdateCheck => AutomaticUpdateCheckBox.IsChecked == true;
 
     /// <summary>Setzt die Bedienelemente auf eine Kombination, ohne Ereignisse auszulösen.</summary>
     private void SetSelection(HotkeyGesture gesture)

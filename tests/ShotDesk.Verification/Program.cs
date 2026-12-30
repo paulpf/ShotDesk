@@ -84,6 +84,15 @@ internal static class Program
             ("Fensteraufnahme: Hover-Rahmen, Klickauswahl und Skalierung", _ => WindowCaptureTests.WindowCaptureOverlayView_HighlightsAndSelectsWindowUnderCursor()),
             ("Oberfläche: Überlagerung wählt Ansicht passend zum Aufnahmemodus", _ => UiTests.CaptureOverlayWindow_CreatesViewForCaptureTarget()),
             ("Oberfläche: Einstellungsdialog validiert Hotkey-Eingaben", _ => UiTests.SettingsWindow_ValidatesHotkeyInput()),
+            ("Update-Oberfläche: Automatische Prüfung zeigt verfügbares Update", _ => UpdateUiTests.MainWindow_AutomaticUpdateCheckShowsAvailableUpdate()),
+            ("Update-Oberfläche: Automatische Prüfung bleibt bei Fehler und Deaktivierung still", _ => UpdateUiTests.MainWindow_AutomaticUpdateCheckStaysSilentOnErrorAndWhenDisabled()),
+            ("Update-Oberfläche: Manuelle Prüfung öffnet Dialog und nutzt Ergebnis erneut", _ => UpdateUiTests.MainWindow_ManualUpdateCheckOpensDialogAndReusesResult()),
+            ("Update-Oberfläche: Standardkonstruktoren erzeugen keinen Update-Dienst", _ => UpdateUiTests.MainWindow_StandardConstructorsDoNotCreateUpdateService()),
+            ("Update-Oberfläche: Update-Einstellung wird aus dem Dialog gespeichert", UpdateUiTests.MainWindow_SettingsDialogPersistsAutomaticUpdateCheck),
+            ("Update-Oberfläche: Dialog zeigt Prüfung, Update und aktuellen Stand", _ => UpdateUiTests.UpdateWindow_ChecksAndShowsReleaseDetails()),
+            ("Update-Oberfläche: Dialog meldet Prüffehler und erlaubt neuen Versuch", _ => UpdateUiTests.UpdateWindow_ShowsCheckErrorAndRetries()),
+            ("Update-Oberfläche: Dialog lädt herunter und startet den Helfer", UpdateUiTests.UpdateWindow_DownloadsAndLaunchesHelper),
+            ("Update-Oberfläche: Abgelehnte Bestätigung verhindert Download", _ => UpdateUiTests.UpdateWindow_ConfirmDeclineDoesNotDownload()),
         };
 
         int passed = 0;

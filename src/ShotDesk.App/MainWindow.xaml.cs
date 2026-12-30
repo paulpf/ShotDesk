@@ -34,10 +34,20 @@ public partial class MainWindow : Window
     private static readonly Brush OkStatusBrush = CreateFrozenBrush(52, 211, 153);
     private static readonly Brush WarningStatusBrush = CreateFrozenBrush(251, 191, 36);
 
+    private static readonly TimeSpan DefaultAutomaticUpdateCheckDelay = TimeSpan.FromSeconds(3);
+
     private readonly AnnotationDocument _document = new();
     private readonly EditorView _editor;
     private readonly SettingsStore? _settingsStore;
     private readonly string? _settingsWarning;
+
+    private IUpdateService? _updateService;
+    private UpdateCheckResult? _lastCheckResult;
+    private CancellationTokenSource? _updateCheckCts;
+    private bool _isCheckingUpdates;
+    private bool _isUpdateDialogOpen;
+    private bool _skipDirtyPromptOnClose;
+    private bool _isClosed;
 
     private AppSettings _settings;
     private BitmapSource? _screenshot;
@@ -64,17 +74,25 @@ public partial class MainWindow : Window
     private HwndSource? _hwndSource;
     private bool _hotkeyRegistered;
 
+    /// <summary>Verzögerung der automatischen Update-Prüfung nach dem Laden; für Tests anpassbar.</summary>
+    internal TimeSpan AutomaticUpdateCheckDelay { get; set; } = DefaultAutomaticUpdateCheckDelay;
+
     /// <summary>Konstruktor ohne Einstellungsdatei (z. B. für Tests); nutzt reine Standardwerte.</summary>
     public MainWindow()
         : this(AppSettings.Default, settingsStore: null, settingsWarning: null)
     {
     }
 
-    internal MainWindow(AppSettings settings, SettingsStore? settingsStore, string? settingsWarning = null)
+    internal MainWindow(
+        AppSettings settings,
+        SettingsStore? settingsStore,
+        string? settingsWarning = null,
+        IUpdateService? updateService = null)
     {
         _settings = (settings ?? AppSettings.Default).Normalize();
         _settingsStore = settingsStore;
         _settingsWarning = settingsWarning;
+        _updateService = updateService;
 
         _hotkey = _settings.Hotkey;
         _captureMode = _settings.CaptureTarget;
@@ -175,10 +193,25 @@ public partial class MainWindow : Window
         UpdateZoomLabels();
         UpdateCommandStates();
         UpdateTitle();
+        ScheduleAutomaticUpdateCheck();
     }
 
     private void OnClosed(object? sender, EventArgs e)
     {
+        _isClosed = true;
+        if (_updateCheckCts is not null)
+        {
+            _updateCheckCts.Cancel();
+            _updateCheckCts.Dispose();
+            _updateCheckCts = null;
+        }
+
+        if (_updateService is IDisposable disposableService)
+        {
+            disposableService.Dispose();
+            _updateService = null;
+        }
+
         _document.Changed -= OnDocumentChanged;
         _editor.SelectionChanged -= OnEditorSelectionChanged;
         _editor.ZoomChanged -= OnEditorZoomChanged;
@@ -351,13 +384,21 @@ public partial class MainWindow : Window
             return;
         }
 
-        var dialog = new SettingsWindow(_hotkey) { Owner = this };
-        if (dialog.ShowDialog() != true || dialog.SelectedHotkey is not HotkeyGesture gesture)
+        var dialog = new SettingsWindow(_hotkey, _settings.AutomaticUpdateCheck) { Owner = this };
+        if (dialog.ShowDialog() != true)
         {
             return;
         }
 
-        if (!TryChangeHotkey(gesture, out string? error))
+        HotkeyGesture gesture = dialog.SelectedHotkey ?? _hotkey;
+        bool hotkeyChanged = gesture != _hotkey;
+        bool automaticUpdateChanged = dialog.AutomaticUpdateCheck != _settings.AutomaticUpdateCheck;
+        if (!hotkeyChanged && !automaticUpdateChanged)
+        {
+            return;
+        }
+
+        if (hotkeyChanged && !TryChangeHotkey(gesture, out string? error))
         {
             SetStatus(error ?? "Der Hotkey konnte nicht geändert werden.", isWarning: true);
             MessageBox.Show(
@@ -369,16 +410,42 @@ public partial class MainWindow : Window
             return;
         }
 
+        if (automaticUpdateChanged)
+        {
+            _settings = _settings with { AutomaticUpdateCheck = dialog.AutomaticUpdateCheck };
+        }
+
+        string changeText = BuildSettingsChangeText(hotkeyChanged, gesture, automaticUpdateChanged);
         if (TryPersistSettings(out string? saveError))
         {
-            SetStatus($"Hotkey auf {gesture.DisplayName} geändert.");
+            SetStatus(changeText);
         }
         else
         {
-            SetStatus(
-                $"Hotkey auf {gesture.DisplayName} geändert, aber die Einstellungen konnten nicht gespeichert werden: {saveError}",
-                isWarning: true);
+            SetStatus($"{changeText}, aber die Einstellungen konnten nicht gespeichert werden: {saveError}", isWarning: true);
         }
+    }
+
+    private string BuildSettingsChangeText(bool hotkeyChanged, HotkeyGesture gesture, bool automaticUpdateChanged)
+    {
+        string? updateText = automaticUpdateChanged
+            ? (_settings.AutomaticUpdateCheck
+                ? "automatische Update-Prüfung aktiviert"
+                : "automatische Update-Prüfung deaktiviert")
+            : null;
+
+        if (hotkeyChanged && updateText is not null)
+        {
+            return $"Hotkey auf {gesture.DisplayName} geändert, {updateText}.";
+        }
+
+        if (hotkeyChanged)
+        {
+            return $"Hotkey auf {gesture.DisplayName} geändert.";
+        }
+
+        string text = updateText ?? "Einstellungen gespeichert";
+        return $"{char.ToUpperInvariant(text[0])}{text[1..]}.";
     }
 
     /// <summary>Aktualisiert alle Texte und Tooltips, die von Hotkey, Modus und Verzögerung abhängen.</summary>
@@ -1419,7 +1486,7 @@ public partial class MainWindow : Window
     {
         _editor.CommitPendingText();
 
-        if (_isDirty)
+        if (_isDirty && !_skipDirtyPromptOnClose)
         {
             MessageBoxResult result = MessageBox.Show(
                 this,
@@ -1543,6 +1610,185 @@ public partial class MainWindow : Window
         ImageInfoText.Text = _screenshot is null
             ? "Kein Screenshot"
             : $"{_screenshot.PixelWidth} × {_screenshot.PixelHeight} px";
+
+        UpdateUpdateButtonState(!_isCapturing && !_isFileDialogOpen && !_isClosing && !_isUpdateDialogOpen);
+    }
+
+    // ---------------------------------------------------------------------
+    // Updates
+    // ---------------------------------------------------------------------
+
+    private void ScheduleAutomaticUpdateCheck()
+    {
+        if (_updateService is null || !_settings.AutomaticUpdateCheck)
+        {
+            return;
+        }
+
+        var cts = new CancellationTokenSource();
+        _updateCheckCts = cts;
+        _ = RunAutomaticUpdateCheckAsync(cts);
+    }
+
+    private async Task RunAutomaticUpdateCheckAsync(CancellationTokenSource cts)
+    {
+        try
+        {
+            await Task.Delay(AutomaticUpdateCheckDelay, cts.Token);
+            if (cts.IsCancellationRequested || _isClosed || _isClosing || _updateService is not { } service)
+            {
+                return;
+            }
+
+            _isCheckingUpdates = true;
+            UpdateCommandStates();
+            try
+            {
+                UpdateCheckResult result = await service.CheckForUpdatesAsync(UpdateService.GetCurrentVersion(), cts.Token);
+                if (cts.IsCancellationRequested || _isClosed || _isClosing)
+                {
+                    return;
+                }
+
+                _lastCheckResult = result;
+                if (result is { IsUpdateAvailable: true, Release: { } release })
+                {
+                    SetStatus($"Update {release.Version} ist verfügbar.");
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                // Fenster wurde geschlossen.
+            }
+            catch (UpdateException)
+            {
+                // Die automatische Prüfung bleibt bei Fehlern bewusst still.
+            }
+            catch (Exception)
+            {
+                // Auch unerwartete Fehler dürfen den Programmstart nicht stören.
+            }
+            finally
+            {
+                _isCheckingUpdates = false;
+                if (!_isClosed && !_isClosing)
+                {
+                    UpdateCommandStates();
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Verzögerung wurde durch Schließen abgebrochen.
+        }
+    }
+
+    private void OnUpdateClick(object sender, RoutedEventArgs e)
+    {
+        if (_isCapturing || _isFileDialogOpen || _isClosing || _isUpdateDialogOpen || _isCheckingUpdates)
+        {
+            return;
+        }
+
+        IUpdateService? service = _updateService;
+        if (service is null)
+        {
+            try
+            {
+                service = UpdateService.CreateDefault();
+            }
+            catch (Exception ex)
+            {
+                ShowError("Update-Dienst konnte nicht gestartet werden", ex);
+                return;
+            }
+
+            _updateService = service;
+        }
+
+        UpdateCheckResult? knownResult = _lastCheckResult is { IsUpdateAvailable: true, Release: not null } known
+            ? known
+            : null;
+
+        bool installationStarted = false;
+        _isUpdateDialogOpen = true;
+        UpdateCommandStates();
+        try
+        {
+            var dialog = new UpdateWindow(
+                service,
+                UpdateService.GetCurrentVersion(),
+                knownResult,
+                confirmInstallation: ConfirmUpdateInstallation,
+                beforeInstallation: () => _ = TryPersistSettings(out _))
+            {
+                Owner = this,
+            };
+
+            _ = dialog.ShowDialog();
+            if (dialog.CheckResult is { } result)
+            {
+                _lastCheckResult = result;
+            }
+
+            installationStarted = dialog.InstallationStarted;
+        }
+        finally
+        {
+            _isUpdateDialogOpen = false;
+            if (!_isClosed)
+            {
+                UpdateCommandStates();
+            }
+        }
+
+        if (installationStarted)
+        {
+            // Der Benutzer hat die Installation bestätigt (inkl. eventueller Dirty-Warnung);
+            // der Helfer wartet auf das Ende dieses Prozesses.
+            _skipDirtyPromptOnClose = true;
+            Close();
+        }
+    }
+
+    private bool ConfirmUpdateInstallation()
+    {
+        return ConfirmDiscardUnsavedChanges(
+            "Es gibt ungespeicherte Änderungen. Beim Installieren des Updates wird ShotDesk beendet und die Änderungen gehen verloren. Möchtest du das Update trotzdem installieren?");
+    }
+
+    private void UpdateUpdateButtonState(bool interactive)
+    {
+        UpdateButton.IsEnabled = interactive && !_isCheckingUpdates;
+
+        if (_isCheckingUpdates)
+        {
+            UpdateButton.Content = "Suche nach Updates…";
+            UpdateButton.ToolTip = "Es wird nach Updates gesucht.";
+            ApplyUpdateButtonStyle(isAccent: false);
+            return;
+        }
+
+        if (_lastCheckResult is { IsUpdateAvailable: true, Release: { } release })
+        {
+            UpdateButton.Content = $"Update {release.Version} verfügbar";
+            UpdateButton.ToolTip = $"Version {release.Version} herunterladen und installieren";
+            ApplyUpdateButtonStyle(isAccent: true);
+            return;
+        }
+
+        UpdateButton.Content = "Nach Updates suchen";
+        UpdateButton.ToolTip = "Bei GitHub nach einer neuen Version suchen";
+        ApplyUpdateButtonStyle(isAccent: false);
+    }
+
+    private void ApplyUpdateButtonStyle(bool isAccent)
+    {
+        Style? desired = TryFindResource(isAccent ? "AccentButton" : "ToolbarButton") as Style;
+        if (desired is not null && !ReferenceEquals(UpdateButton.Style, desired))
+        {
+            UpdateButton.Style = desired;
+        }
     }
 
     private static string? ExistingDirectoryOrNull(string? path)

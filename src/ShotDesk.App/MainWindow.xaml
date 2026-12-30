@@ -512,6 +512,19 @@
                 Padding="16,0">
             <DockPanel VerticalAlignment="Center">
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="UpdateButton"
+                            Style="{StaticResource ToolbarButton}"
+                            Content="Nach Updates suchen"
+                            Height="24"
+                            MinWidth="0"
+                            Padding="10,0"
+                            FontSize="11.5"
+                            VerticalAlignment="Center"
+                            Margin="0,0,12,0"
+                            Click="OnUpdateClick"
+                            ToolTip="Bei GitHub nach einer neuen Version suchen"
+                            ToolTipService.ShowOnDisabled="True"
+                            AutomationProperties.AutomationId="UpdateButton" />
                     <TextBlock x:Name="ImageInfoText"
                                Text="Kein Screenshot"
                                Foreground="{StaticResource TextMutedBrush}"

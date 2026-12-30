@@ -15,7 +15,7 @@ namespace ShotDesk.App.Services;
 /// <see cref="HttpClient"/> scheitert. Für Tests kann ein eigener Client bzw.
 /// <see cref="HttpMessageHandler"/> übergeben werden.
 /// </summary>
-public sealed class UpdateService : IDisposable
+public sealed class UpdateService : IUpdateService, IDisposable
 {
     public const string DefaultRepository = "paulpf/ShotDesk";
     public const long MaxDownloadBytes = 300L * 1024 * 1024;

@@ -296,15 +296,28 @@ internal static class UiTests
     {
         EnsureApplication();
 
+        SettingsWindow? defaultsDialog = null;
         SettingsWindow? dialog = null;
         try
         {
             var initial = new HotkeyGesture(
                 HotkeyModifiers.Control | HotkeyModifiers.Shift,
                 HotkeyKey.F12);
-            dialog = new SettingsWindow(initial);
+            defaultsDialog = new SettingsWindow(initial);
+            Check.True(defaultsDialog.AutomaticUpdateCheck, "Ohne Argument muss die automatische Update-Prüfung aktiviert sein.");
+
+            dialog = new SettingsWindow(initial, automaticUpdateCheck: false);
             dialog.Show();
             PumpDispatcher();
+
+            CheckBox automaticUpdateCheck = Find<CheckBox>(dialog, "AutomaticUpdateCheckBox");
+            Check.Equal("UpdateAutomaticCheckBox", System.Windows.Automation.AutomationProperties.GetAutomationId(automaticUpdateCheck),
+                "Update-Checkbox muss eine stabile AutomationId für Bedienhilfen tragen.");
+            Check.False(automaticUpdateCheck.IsChecked == true, "Übergebene Einstellung muss die Update-Checkbox vorbelegen.");
+            Check.False(dialog.AutomaticUpdateCheck, "Deaktivierte Update-Prüfung muss der Dialog melden.");
+            automaticUpdateCheck.IsChecked = true;
+            PumpDispatcher();
+            Check.True(dialog.AutomaticUpdateCheck, "Geänderte Update-Checkbox muss der Dialog melden.");
 
             CheckBox control = Find<CheckBox>(dialog, "ControlCheckBox");
             CheckBox alt = Find<CheckBox>(dialog, "AltCheckBox");
@@ -350,10 +363,13 @@ internal static class UiTests
 
             dialog.Close();
             dialog = null;
+            defaultsDialog?.Close();
+            defaultsDialog = null;
         }
         finally
         {
             dialog?.Close();
+            defaultsDialog?.Close();
         }
     }
 
@@ -766,7 +782,7 @@ internal static class UiTests
             [
                 "CaptureButton", "SaveButton", "CopyButton", "OpenButton", "SaveAsButton", "SettingsButton",
                 "CaptureDelayBox", "IncludeCursorCheckBox", "CaptureRegionButton", "CaptureWindowButton", "HotkeyHintText",
-                "EmptyCaptureButton", "EmptyOpenButton",
+                "EmptyCaptureButton", "EmptyOpenButton", "UpdateButton",
             ];
 
             foreach (string name in names)
@@ -1031,7 +1047,7 @@ internal static class UiTests
         }
     }
 
-    private static void EnsureApplication()
+    internal static void EnsureApplication()
     {
         // WPF erlaubt pro Prozess nur eine Application-Instanz; alle UI-Tests teilen sie sich.
         if (Application.Current is null)
@@ -1042,10 +1058,16 @@ internal static class UiTests
             // Im Test schließen die Fenster nacheinander; ein automatisches Beenden der
             // Application beim Schließen des ersten Fensters würde spätere Tests stören.
             app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+
+            // Wie in der echten WPF-Meldeschleife müssen await-Fortsetzungen auf dem
+            // UI-Thread landen. Ohne diesen Kontext würde ein manuell ausgelöstes
+            // Ereignis außerhalb von Dispatcher.PushFrame auf Threadpool-Fortsetzungen laufen.
+            SynchronizationContext.SetSynchronizationContext(
+                new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
         }
     }
 
-    private static void PumpDispatcher()
+    internal static void PumpDispatcher()
     {
         var frame = new DispatcherFrame();
         Dispatcher.CurrentDispatcher.BeginInvoke(
@@ -1054,7 +1076,7 @@ internal static class UiTests
         Dispatcher.PushFrame(frame);
     }
 
-    private static T Find<T>(FrameworkElement root, string name)
+    internal static T Find<T>(FrameworkElement root, string name)
         where T : class
     {
         return root.FindName(name) as T
@@ -1088,7 +1110,7 @@ internal static class UiTests
         throw new VerificationException($"Optionsfeld mit Gruppe „{groupName}“ und Tag „{tag}“ wurde nicht gefunden.");
     }
 
-    private static void RaiseClick(Button button)
+    internal static void RaiseClick(Button button)
     {
         if (!button.IsEnabled)
         {
@@ -1156,7 +1178,7 @@ internal static class UiTests
         setter.Invoke(editor, [id]);
     }
 
-    private static T GetField<T>(object target, string fieldName)
+    internal static T GetField<T>(object target, string fieldName)
     {
         FieldInfo field = target.GetType().GetField(fieldName, BindingFlags.Instance | BindingFlags.NonPublic)
             ?? throw new VerificationException($"Das Feld „{fieldName}“ wurde auf {target.GetType().Name} nicht gefunden.");

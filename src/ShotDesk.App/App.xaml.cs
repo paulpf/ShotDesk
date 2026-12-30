@@ -49,7 +49,11 @@ public partial class App : Application
 
         SettingsStore settingsStore = SettingsStore.CreateDefault();
         SettingsLoadResult loadResult = settingsStore.Load();
-        var window = new MainWindow(loadResult.Settings, settingsStore, loadResult.Warning);
+        var window = new MainWindow(
+            loadResult.Settings,
+            settingsStore,
+            loadResult.Warning,
+            UpdateService.CreateDefault());
         MainWindow = window;
         window.Show();
     }
