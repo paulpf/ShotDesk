@@ -1,16 +1,18 @@
 # Architektur und Designentscheidungen
 
-Dieses Dokument beschreibt den Aufbau von ShotDesk 0.3, die wichtigsten
+Dieses Dokument beschreibt den Aufbau von ShotDesk 0.4, die wichtigsten
 Entscheidungen und die Stellen, an denen Erweiterungen ansetzen.
 
 ## Überblick
 
 ```
 ┌────────────────────────── ShotDesk.App (WPF, net10.0-windows) ──────────────────────────┐
-│  App.xaml(.cs)            Theme, Einzelinstanz, Laden der Einstellungen, Fehlerhandler    │
+│  App.xaml(.cs)            Theme, Einzelinstanz, Update-Helfermodus, Laden der             │
+│                           Einstellungen, Aufräumen alter Update-Ordner, Fehlerhandler     │
 │  MainWindow.xaml(.cs)     Fenster, Werkzeugleiste, Aufnahmeablauf, Öffnen/Speichern,      │
-│                           Hotkey, Persistenz der Einstellungen                            │
-│  SettingsWindow.xaml(.cs) Hotkey-Dialog mit Modifikatoren, Tastenliste und Validierung    │
+│                           Hotkey, Update-Status/Prüfung, Persistenz der Einstellungen     │
+│  UpdateWindow.xaml(.cs)   Update-Dialog: Prüfung, Release-Infos, Download, Fehler         │
+│  SettingsWindow.xaml(.cs) Dialog für Hotkey und automatische Update-Prüfung               │
 │                                                                                           │
 │  Capture/                 CaptureOverlayWindow (Bereichs-/Fensterauswahl),                 │
 │                           CaptureOverlayView, WindowCaptureOverlayView, CountdownWindow   │
@@ -18,7 +20,10 @@ Entscheidungen und die Stellen, an denen Erweiterungen ansetzen.
 │                           EditorTool                                                      │
 │  Rendering/               AnnotationRenderer (Vorschau) + SoftwareCompositor (Export)     │
 │  Services/                ScreenCapturer, WindowCaptureService, BitmapOperations,          │
-│                           ClipboardService, SettingsStore, NativeMethods                   │
+│                           ClipboardService, SettingsStore, NativeMethods,                 │
+│                           Update/ (UpdateService, IUpdateService, UpdateHelper,           │
+│                           UpdateHelperLauncher, UpdateChecksum, UpdateInstallation,       │
+│                           UpdateHelperCommand, UpdateException, Modelle)                  │
 └───────────────┬───────────────────────────────────────────────────────────────────────────┘
                 │ Projektreferenz
 ┌───────────────▼───────────── ShotDesk.Core (net10.0, plattformunabhängig) ───────────────┐
@@ -31,6 +36,7 @@ Entscheidungen und die Stellen, an denen Erweiterungen ansetzen.
 │  PixelRect                      Auswahl → ganzzahlige Bildpixel                            │
 │  AnnotationDocument             Annotationen + Undo/Redo-Historie                          │
 │  HotkeyGesture / HotkeyCatalog  Hotkey-Modell, Tasten-Katalog, Anzeige                    │
+│  SoftwareVersion                Version parsen (v-Präfix, Suffixe) und vergleichen         │
 │  AppSettings / CaptureTarget    Persistentes Einstellungsmodell mit Normalize()           │
 └───────────────────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -101,12 +107,16 @@ Geometrie-, Hotkey-, Einstellungs- und Historienlogik ist dadurch ohne Oberfläc
   Schreibfehler werden als `SettingsLoadResult`/`SettingsSaveResult` gemeldet statt
   geworfen; die App bleibt in jedem Fall bedienbar.
 - Persistenzzeitpunkte: Aufnahmemodus, Verzögerung und Mauszeiger-Option sofort beim
-  Ändern; Hotkey nach erfolgreicher globaler Registrierung; letzter Ordner direkt nach
-  erfolgreichem Öffnen und Speichern; Stil, letzter Ordner, Fenstergröße und
-  Maximiert-Zustand beim Schließen. Schreibfehler landen in der Statusleiste und
-  blockieren das Schließen nicht.
+  Ändern; Hotkey nach erfolgreicher globaler Registrierung bzw. nach „Übernehmen“ im
+  Einstellungsdialog; automatische Update-Prüfung ebenfalls beim „Übernehmen“; letzter
+  Ordner direkt nach erfolgreichem Öffnen und Speichern; Stil, letzter Ordner,
+  Fenstergröße und Maximiert-Zustand beim Schließen. Schreibfehler landen in der
+  Statusleiste und blockieren das Schließen nicht.
 - `SettingsDto` ist nullbar, damit fehlende Felder (z. B. `IncludeCursor` aus einer
-  0.2-Datei) mit Standardwerten ergänzt werden, ohne die übrigen Werte zu verlieren.
+  0.2-Datei oder `AutomaticUpdateCheck` aus einer 0.3-Datei) mit Standardwerten ergänzt
+  werden, ohne die übrigen Werte zu verlieren. `AutomaticUpdateCheck` ist standardmäßig
+  `true` und lässt sich im `SettingsWindow` (Karte „UPDATES“) abschalten; die manuelle
+  Update-Prüfung bleibt davon unabhängig möglich.
 - `MainWindow` registriert den Hotkey in `SourceInitialized` per `RegisterHotKey` mit
   `MOD_NOREPEAT`. Schlägt das fehl (z. B. Fehler 1409 „bereits belegt“), bleibt der
   lokale WPF-Fallback über `PreviewKeyDown` aktiv; er vergleicht die aktuell
@@ -117,6 +127,78 @@ Geometrie-, Hotkey-, Einstellungs- und Historienlogik ist dadurch ohne Oberfläc
 - `SettingsWindow` validiert die Eingabe selbstständig (mindestens ein Modifikator,
   unterstützte Taste) und gibt die Auswahl erst nach „Übernehmen“ zurück. Die
   eigentliche Registrierung und Fehlerbehandlung bleiben im Hauptfenster.
+
+### Updates und Helferprozess
+- **Quelle und Versionen:** `UpdateService.CheckForUpdatesAsync` ruft
+  `GET https://api.github.com/repos/paulpf/ShotDesk/releases/latest` mit den festen
+  Headern `Accept: application/vnd.github+json`, `X-GitHub-Api-Version: 2022-11-28` und
+  `User-Agent: ShotDesk-Updater/<Version>` ab. Die aktuelle Version liefert
+  `UpdateService.GetCurrentVersion()` aus der `AssemblyInformationalVersion` (Metadaten
+  hinter `+` werden ignoriert, Rückfall auf die Assembly-Version). `SoftwareVersion`
+  (in `ShotDesk.Core`) parst `0.4.0`, `v0.4.0`, `0.4.0+meta`, `0.4.0-rc.1` und vergleicht
+  ausschließlich Major/Minor/Patch. Ein Update liegt nur vor, wenn das Release neuer ist;
+  `UpdateCheckResult.Release` ist sonst `null`.
+- **Antwort-Parsing und Prüfsumme:** `UpdateService` liest die JSON-Antwort mit
+  `JsonDocument` (nur `tag_name`, `name`, `body`, `html_url` sowie je Asset `name`,
+  `size`, `digest`, `browser_download_url`). Fehlende optionale Felder werden tolerant
+  ergänzt (Titel = Tag, Notizen leer, Release-Link = Release-Übersicht). Die
+  SHA-256-Prüfsumme kommt bevorzugt aus `assets[].digest` (`sha256:<hex>`), ersatzweise
+  aus einer Release-Notes-Zeile mit Asset-Namen und 64-Hex-Token
+  (`UpdateChecksum.ExtractFromReleaseNotes`, Format der bisherigen Prüfsummentabelle).
+  Fehlt eine gültige Prüfsumme, lehnt der Download das Asset mit `UpdateException` ab
+  (fail-closed). HTTP-Fehler, Rate-Limit (403/429), ungültiges JSON, fehlende oder
+  unparsebare Tags, Netzwerkfehler und Zeitüberschreitungen werden in deutsche
+  `UpdateException`-Meldungen übersetzt; ein Abbruch durch den Aufrufer bleibt
+  `OperationCanceledException`.
+- **Download:** `DownloadAsync` akzeptiert nur HTTPS-URLs, prüft Dateiname und
+  Prüfsumme, begrenzt auf 300 MB (`MaxDownloadBytes`), lädt mit
+  `HttpCompletionOption.ResponseHeadersRead` in eine `.partial`-Datei, berechnet den
+  SHA-256-Hash während des Streamings (`IncrementalHash`), prüft deklarierte Größe,
+  tatsächliche Bytes und Hash und verschiebt erst dann atomar an den Zielnamen. Jede
+  Abweichung, jeder Fehler und jeder Abbruch löscht die Teildatei; Fortschritt läuft über
+  `IProgress<UpdateDownloadProgress>`. `CreateDefault()` verwendet einen
+  `SocketsHttpHandler` (Verbindungs-Timeout 10 s, automatische Dekomprimierung) und setzt
+  `HttpClient.Timeout` auf unendlich; die eigentlichen Zeitlimits gelten pro Aufruf
+  (Prüfung 15 s, Download 10 min).
+- **Installationsart und Asset-Wahl:** `UpdateInstallation.Detect` prüft, ob neben der
+  laufenden EXE `unins000.exe` liegt (`Installed`, sonst `Portable`).
+  `UpdateRelease.GetAsset` wählt `ShotDesk-Setup-<Version>.exe` bzw. `ShotDesk.exe`.
+- **Helferprozess:** Die laufende EXE kann sich nicht selbst ersetzen. `UpdateWindow`
+  speichert vor der Installation über einen Callback die Einstellungen, lädt herunter,
+  lässt `UpdateHelperLauncher` einen Arbeitsordner `%TEMP%\ShotDesk\Update\<Version>-<guid>`
+  mit Download- (`download\`) und Helferordner (`helper\ShotDesk.exe`, Kopie der laufenden
+  EXE) anlegen und startet den Helfer mit
+  `--apply-update <installed|portable> <Download> <Ziel-EXE> <PID>`. Danach schließt sich
+  ShotDesk ohne erneute Dirty-Abfrage (`_skipDirtyPromptOnClose`).
+- **Helfer-Ablauf:** `App.OnStartup` erkennt `--apply-update` **vor** dem
+  Einzelinstanz-Mutex und ohne Hauptfenster; `UpdateHelper.Run` wartet bis zu 60 s auf das
+  Ende der alten PID. Bei `Installed` startet er den Installer ohne Shell mit
+  `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER` (Timeout 10 min, Exitcode 0
+  nötig), bei `Portable` ersetzt er die Ziel-EXE per `File.Copy(..., overwrite: true)` mit
+  bis zu 20 Versuchen (250 ms Abstand). Danach startet er die Ziel-EXE mit
+  `UseShellExecute`. Fehler zeigen eine deutsche `MessageBox` mit Link auf die
+  Release-Seite; der Exitcode ist dann 1. Ungültige Argumente werden ebenso gemeldet.
+  Der Helfer kann sich nicht selbst löschen; `CleanupOldWorkDirectories` entfernt
+  Arbeitsordner, die älter als 24 Stunden sind, beim nächsten regulären Start (Best
+  effort, Fehler werden bewusst ignoriert).
+- **Oberfläche und Startprüfung:** `IUpdateService` abstrahiert Prüfung und Download für
+  `MainWindow` und `UpdateWindow` (Produktion: `UpdateService.CreateDefault()`, Tests:
+  Attrappe). `MainWindow` startet die automatische Prüfung etwa 3 s nach `Loaded` nur,
+  wenn ein Dienst injiziert ist und `AppSettings.AutomaticUpdateCheck` true ist; Fehler
+  bleiben still. Der Klick auf `UpdateButton` in der Statusleiste legt bei Bedarf lazy
+  einen `UpdateService` an, öffnet `UpdateWindow` und übergibt ein bereits bekanntes
+  verfügbares Ergebnis ohne erneute Prüfung. Der Dialog kennt die Zustände `Checking`,
+  `UpToDate`, `UpdateAvailable`, `Downloading`, `Preparing`, `Error` und
+  `InstallationStarted` und zeigt Version, Release-Notizen, Asset-Größe (passend zur
+  erkannten Installationsart), Fortschritt und Fehlermeldungen. Vor dem Download fragt
+  `MainWindow` bei ungespeicherten Änderungen nach (Standard: Nein); das Schließen des
+  Hauptfensters während eines gestarteten Helfers löst keine zweite Dirty-Abfrage aus.
+  Der interne Konstruktor von `UpdateWindow` erlaubt Tests mit austauschbaren Schritten
+  (Bestätigung, Vor-Installations-Callback, Installationserkennung, Arbeitsordner,
+  Helferstart).
+- **Threading:** Fortschrittsmeldungen aus dem Download laufen über
+  `DispatcherProgress<T>` (Marshalling auf den Fenster-Dispatcher), unabhängig davon, ob
+  der Aufruf auf dem UI-Thread oder aus einem Hintergrundkontext kommt.
 
 ### Bearbeitung und Vorschau
 - `EditorView` ist ein code-only `Grid` mit eigener `OnRender`-Darstellung. Es zeichnet
@@ -198,6 +280,13 @@ Geometrie-, Hotkey-, Einstellungs- und Historienlogik ist dadurch ohne Oberfläc
 | Reset | `AnnotationDocument.Reset()` löst kein `Changed` aus | Beim Laden eines neuen Screenshots steuert das Hauptfenster den Zustand selbst |
 | Hotkey | Standard `Strg+Alt+S`, `RegisterHotKey` mit `MOD_NOREPEAT`, konfigurierbar mit Rollback | Kollidiert nicht mit „Speichern unter“ (Strg+Shift+S); belegte Kombinationen zerstören den funktionierenden Zustand nicht |
 | Einstellungen | Versioniertes JSON, nullbares DTO, `Normalize()`, atomares Schreiben, Ergebnisse statt Ausnahmen | Beschädigte oder zukünftige Dateien dürfen die App nie unbrauchbar machen; Fehler bleiben sichtbar |
+| Update-Quelle | GitHub Releases API (`paulpf/ShotDesk`, `releases/latest`, nur stabile Releases) | Kein eigener Server, keine zusätzliche Infrastruktur; Repository, Header und Grenzwerte sind in `UpdateService` gekapselt |
+| Update-Prüfsumme | SHA-256 aus API-Digest, Fallback Release-Notes-Tabelle; fehlende Prüfsumme = Abbruch | Fail-closed; funktioniert auch für Releases ohne `digest`-Feld, solange die Notizen die Prüfsummentabelle enthalten |
+| Update-Download | HTTPS-Zwang, 300-MB-Limit, `.partial`-Datei, Streaming-Hash, Aufräumen bei Fehler/Abbruch | Keine beschädigten oder halben Dateien; Download-URLs werden nie ungeprüft übernommen |
+| Update-Installation | Helferkopie im Temp-Ordner, `App.OnStartup`-Abzweig vor dem Mutex, stiller Installer bzw. EXE-Ersatz mit Wiederholungen | Die laufende EXE bleibt ersetzbar, ohne Einzelinstanz-Konflikt und ohne Administratorrechte |
+| Update-Automatik | Standardmäßig an, ca. 3 s nach Start, Fehler still, nie automatischer Download | Aktualität ohne Aufdringlichkeit; in den Einstellungen abschaltbar, manuelle Suche bleibt möglich |
+| Update-UI | Kompakter Button in der Statusleiste, eigener Dialog mit Zuständen, `IUpdateService` trennt Netzwerk von UI | Kopfzeile bleibt bei 1040 px Mindestbreite frei; Dialog und Abläufe sind ohne Netzwerk testbar |
+| Update-Sicherheit | Keine Code-Signierung; Integrität über HTTPS und SHA-256; Grenzen dokumentiert | Kein Zertifikat vorhanden – ehrliche Zwischenlösung statt Scheinsicherheit |
 | Statusfarben | Grün `#34D399` für normal, Gelb `#FBBF24` für Warnung | Textliche Statusmeldung bleibt maßgeblich (nicht nur Farbe) |
 | Testframework | Eigenes Konsolenprojekt ohne NuGet | Keine zusätzlichen Abhängigkeiten; volle Kontrolle über STA-Thread, Ausgabe und Exitcode |
 
@@ -240,6 +329,19 @@ Geometrie-, Hotkey-, Einstellungs- und Historienlogik ist dadurch ohne Oberfläc
   passende Ansicht bereitstellen und die UI-Umschalter in `MainWindow.xaml` ergänzen.
   Die Persistenz profitiert automatisch von `Enum.TryParse` und `Normalize()`.
 
+### Update-Kanal oder Update-Verhalten erweitern
+- **Andere Quelle oder Vorabkanäle:** Repository-URL, Header, Zeitlimits und
+  Größenlimit stecken in `UpdateService` (`DefaultRepository`, `CreateDefault`,
+  Konstruktorparameter). Eine neue Prüfmethode kann über `IUpdateService` angebunden
+  werden, ohne `MainWindow` oder `UpdateWindow` zu ändern; die Darstellung der
+  Release-Notizen bleibt unverändert.
+- **Zusätzliche Installationsart:** `UpdateInstallationKind`, `UpdateRelease.GetAsset`,
+  `UpdateHelper.ApplyAsync` und `UpdateHelperCommand` (Modus, Parser, `ToArguments`)
+  gemeinsam erweitern und in `UpdateTests` mit Attrappen absichern.
+- **Weitere Dialogzustände:** `UpdateDialogState` und `UpdateWindow.ApplyState` sind die
+  zentralen Stellen; der interne Test-Konstruktor erlaubt das Austauschen von
+  Bestätigung, Installationserkennung, Arbeitsordner und Helferstart.
+
 ## Bewusste Grenzen des Aufbaus
 
 - `MainWindow.xaml.cs` bündelt Aufnahme-, Einstellungs-, Hotkey- und Dateidialog-Ablauf.
@@ -257,3 +359,11 @@ Geometrie-, Hotkey-, Einstellungs- und Historienlogik ist dadurch ohne Oberfläc
   Begrenzungsrahmen der jeweiligen Annotation beschränkt.
 - Der globale Hotkey ist an das laufende Hauptfenster gebunden; beim Beenden wird er
   abgemeldet. Ein Betrieb ohne sichtbares Hauptfenster (Tray) ist nicht vorgesehen.
+- Die Update-Funktion lädt immer das vollständige Paket und kennt weder Delta-Updates noch
+  Rollback. Ohne Code-Signierung hängt die Integrität an HTTPS und der
+  GitHub-Veröffentlichung; der Helfer bleibt nach einem Update im Temp-Ordner liegen, bis
+  der nächste Start ihn (älter als 24 Stunden) entfernt.
+- Die Update-Installation verändert die laufende Installation: Bei der portablen Kopie
+  muss der Zielordner schreibbar sein, bei der installierten Kopie werden die
+  Inno-Setup-Argumente und Exitcodes vorausgesetzt. Schlägt der Helfer fehl, beendet er
+  sich mit einer Meldung; einen automatischen Wiederholungsversuch gibt es nicht.

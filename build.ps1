@@ -20,7 +20,7 @@
     Build-Konfiguration (Standard: Release).
 
 .PARAMETER Version
-    Produktversion für Publish und Installer (Standard: 0.3.0).
+    Produktversion für Publish und Installer (Standard: 0.4.0).
 
 .PARAMETER SkipTests
     Überspringt die Verifikationssuite (nicht empfohlen).
@@ -43,7 +43,7 @@ param(
     [string]$Configuration = 'Release',
 
     [ValidatePattern('^\d+\.\d+\.\d+([.-][0-9A-Za-z.-]+)?$')]
-    [string]$Version = '0.3.0',
+    [string]$Version = '0.4.0',
 
     [switch]$SkipTests,
 

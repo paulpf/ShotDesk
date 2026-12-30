@@ -1,21 +1,23 @@
-# ShotDesk 0.3.0
+# ShotDesk 0.4.0
 
 Kostenloser Screenshot-Editor für Windows – der nächste, bewusst klar abgegrenzte Schritt
-zu einer langfristigen Snagit-Alternative. ShotDesk 0.3 baut auf dem stabilen Kern aus
-Version 0.2 auf und ergänzt **Bilder öffnen und direkt speichern, eine optionale
-Mauszeiger-Aufnahme, Größengriffe für ausgewählte Annotationen sowie die Werkzeuge Linie,
-Ellipse und Nummerierung**.
+zu einer langfristigen Snagit-Alternative. ShotDesk 0.4 baut auf dem stabilen Kern aus
+Version 0.3 auf und ergänzt die **automatische Update-Funktion**: ShotDesk kann auf GitHub
+nach einer neueren Version suchen, zeigt Release-Notizen und Downloadgröße an und
+installiert das passende Paket nach Bestätigung.
 
 Der Kern bleibt: **Bildschirm aufnehmen oder Bild öffnen → Bereich oder Fenster auswählen →
 im Editor mit Pfeilen, Linien, Rechtecken, Ellipsen, Nummern und Text kommentieren → als PNG
 speichern oder in die Zwischenablage kopieren.**
 
-Geschrieben in C# mit WPF auf **.NET 10** – ohne externe NuGet-Abhängigkeiten, ohne
-Konto, ohne Telemetrie und ohne Netzwerkzugriff zur Laufzeit. Lizenz: MIT.
+Geschrieben in C# mit WPF auf **.NET 10** – ohne externe NuGet-Abhängigkeiten, ohne Konto
+und ohne Telemetrie. Netzwerkzugriff findet ausschließlich für die Update-Prüfung und den
+Update-Download statt (abschaltbar, siehe [Updates und Netzwerk](#updates-und-netzwerk)).
+Lizenz: MIT.
 
 ---
 
-## Funktionen in Version 0.3
+## Funktionen in Version 0.4
 
 ### Aufnahme
 - Bildschirmaufnahme des gesamten virtuellen Desktops (alle Monitore) per GDI-`BitBlt`.
@@ -53,15 +55,15 @@ Konto, ohne Telemetrie und ohne Netzwerkzugriff zur Laufzeit. Lizenz: MIT.
   nutzt stets die aktuell konfigurierte Kombination und funktioniert auch während einer
   Texteingabe.
 - **Einstellungen:** `%APPDATA%\ShotDesk\settings.json` (JSON, `SchemaVersion` 1)
-  speichert Hotkey, Aufnahmemodus, Verzögerung, Mauszeiger-Option, zuletzt verwendeten
-  Ordner, Stilfarbe, Linienstärke, Schriftgröße, Fenstergröße und Maximiert-Zustand.
-  Aufnahmemodus, Verzögerung und Mauszeiger-Option werden sofort beim Ändern gespeichert,
-  der Hotkey nach erfolgreicher Registrierung, Stil und Fenstergröße beim Beenden, der
-  letzte Ordner zusätzlich direkt nach Öffnen und Speichern. Fehlende Einzelwerte werden
-  mit Standardwerten kombiniert; beschädigte, leere oder aus einer neueren Version
-  stammende Dateien führen zu Standardwerten mit einem Hinweis in der Statusleiste.
-  Schreibfehler blockieren weder das Speichern eines Screenshots noch das Schließen,
-  sondern werden gemeldet.
+  speichert Hotkey, Aufnahmemodus, Verzögerung, Mauszeiger-Option, automatische
+  Update-Prüfung, zuletzt verwendeten Ordner, Stilfarbe, Linienstärke, Schriftgröße,
+  Fenstergröße und Maximiert-Zustand. Aufnahmemodus, Verzögerung und Mauszeiger-Option
+  werden sofort beim Ändern gespeichert, Hotkey und Update-Option nach „Übernehmen“ im
+  Einstellungsdialog, Stil und Fenstergröße beim Beenden, der letzte Ordner zusätzlich
+  direkt nach Öffnen und Speichern. Fehlende Einzelwerte werden mit Standardwerten
+  kombiniert; beschädigte, leere oder aus einer neueren Version stammende Dateien führen
+  zu Standardwerten mit einem Hinweis in der Statusleiste. Schreibfehler blockieren weder
+  das Speichern eines Screenshots noch das Schließen, sondern werden gemeldet.
 
 ### Editor
 - **Pfeil**, **Linie**, **Rechteck**, **Ellipse**, **Nummer** und **Text** als
@@ -118,10 +120,41 @@ Konto, ohne Telemetrie und ohne Netzwerkzugriff zur Laufzeit. Lizenz: MIT.
   Das Ergebnis ist pixelgenau und entspricht der Vorschau (gleiche Schriftmetriken
   über `FormattedText.BuildGeometry`).
 
+### Updates
+- **Automatische Prüfung:** Etwa drei Sekunden nach dem Start fragt ShotDesk bei GitHub
+  nach der neuesten Veröffentlichung – nur wenn die Option **Beim Start automatisch nach
+  Updates suchen** in den Einstellungen aktiv ist (Standard: an). Fehler (offline,
+  Zeitüberschreitung, Rate-Limit) bleiben still; die Anwendung startet und arbeitet in
+  jedem Fall weiter. Liegt eine neuere Version vor, erscheint in der Statusleiste
+  **Update X.Y.Z verfügbar** hervorgehoben und mit Statusmeldung. Automatisch
+  heruntergeladen oder installiert wird nie.
+- **Manuelle Prüfung:** Die Schaltfläche **Nach Updates suchen** in der Statusleiste ist
+  jederzeit verfügbar, auch bei ausgeschalteter Automatik. Sie öffnet den Update-Dialog
+  und zeigt den Prüfstatus, die neue Version mit Release-Notizen und Downloadgröße, einen
+  Fehler mit **Erneut versuchen** oder den Hinweis, dass ShotDesk bereits aktuell ist.
+  **Später** bzw. **Schließen** beendet den Dialog ohne Änderung; **Release-Seite öffnen**
+  startet den Browser.
+- **Download und Prüfung:** **Herunterladen und installieren** lädt nach Bestätigung
+  (und einer Warnung bei ungespeicherten Änderungen) das zur Installationsart passende
+  Paket mit Fortschrittsanzeige; **Abbrechen** bricht ab und löscht die Teildatei. Vor
+  dem Start wird die SHA-256-Prüfsumme aus dem GitHub-Release (Asset-Digest, ersatzweise
+  die Prüfsummentabelle in den Release-Notizen) geprüft; fehlt sie oder weicht sie ab,
+  wird das Update abgebrochen. Downloads sind nur per HTTPS erlaubt und auf 300 MB
+  begrenzt.
+- **Installation:** ShotDesk kopiert sich in einen temporären Helfer, beendet sich nach
+  dem Speichern der Einstellungen ohne erneute Rückfrage und startet den Helfer. Bei
+  einer installierten Kopie (erkannt an `unins000.exe` neben der EXE) führt er den
+  Installer still aus (`/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER`) und
+  startet danach die aktualisierte Anwendung; bei der portablen EXE ersetzt er die Datei
+  (mit Wiederholungen) und startet sie neu. Schlägt etwas fehl, erscheint eine Meldung
+  mit Link zur Release-Seite. Alte Update-Arbeitsordner unter `%TEMP%\ShotDesk\Update`
+  entfernt der nächste reguläre Start nach 24 Stunden (Best effort).
+
 ### Anwendung
 - Einzelinstanz-Schutz (wegen des globalen Hotkeys).
 - Dunkles, deutschsprachiges UI mit Icon; die Kopfzeile zeigt Version, Öffnen/Speichern
-  unter, Aufnahmeoptionen inklusive Mauszeiger und den Einstellungsdialog.
+  unter, Aufnahmeoptionen inklusive Mauszeiger und den Einstellungsdialog; die
+  Statusleiste enthält die Update-Prüfung.
 - Abgefangene UI-Ausnahmen mit verständlicher Meldung statt stillem Absturz.
 
 ---
@@ -133,7 +166,7 @@ Wer selbst baut, findet die Artefakte anschließend hier:
 
 | Artefakt | Pfad | Hinweis |
 | --- | --- | --- |
-| Installer | `artifacts\installer\ShotDesk-Setup-0.3.0.exe` | Inno Setup, ca. 57 MB, Installation pro Benutzer **ohne Administratorrechte** |
+| Installer | `artifacts\installer\ShotDesk-Setup-0.4.0.exe` | Inno Setup, ca. 57 MB, Installation pro Benutzer **ohne Administratorrechte** |
 | Portable EXE | `artifacts\publish\win-x64\ShotDesk.exe` | Self-Contained-Single-File, ca. 62 MB, keine .NET-Installation nötig |
 
 Der Installer legt Startmenü-Verknüpfung, optional eine Desktop-Verknüpfung und einen
@@ -143,7 +176,39 @@ Uninstaller an. Standardziel ist `%LOCALAPPDATA%\Programs\ShotDesk`.
 Weitere Laufzeitabhängigkeiten bestehen nicht.
 
 > **Hinweis zur Code-Signierung:** Der Installer und die EXE sind nicht signiert.
-> Windows SmartScreen kann deshalb beim ersten Start warnen.
+> Windows SmartScreen kann deshalb beim ersten Start warnen. Auch das Update ist
+> unsigniert und schützt sich über HTTPS und SHA-256-Prüfsummen (siehe
+> [Updates und Netzwerk](#updates-und-netzwerk)).
+
+---
+
+## Updates und Netzwerk
+
+ShotDesk enthält seit 0.4.0 eine Update-Funktion. Sie ist die **einzige** Stelle, an der
+die Anwendung Netzwerkzugriffe ausführt; Telemetrie oder Benutzerkonten gibt es nicht.
+
+- **Wann wird Kontakt aufgenommen?** Bei aktivierter Option (Standard) einmal ca. 3 s nach
+  dem Programmstart; zusätzlich jederzeit, wenn **Nach Updates suchen** angeklickt wird.
+  Ohne Bestätigung im Dialog wird weder heruntergeladen noch installiert.
+- **Wohin?** Geprüft wird `GET https://api.github.com/repos/paulpf/ShotDesk/releases/latest`
+  mit den festen Headern `Accept: application/vnd.github+json`,
+  `X-GitHub-Api-Version: 2022-11-28` und `User-Agent: ShotDesk-Updater/<Version>`; ein
+  heruntergeladenes Paket kommt von der Download-Adresse des Releases (github.com).
+  Weitere Daten werden nicht gesendet.
+- **Abschalten:** In **Einstellungen** die Checkbox **Beim Start automatisch nach Updates
+  suchen** deaktivieren. Dann findet beim Start kein Netzwerkzugriff statt; die manuelle
+  Suche über die Statusleiste bleibt möglich.
+- **Integrität:** Downloads sind nur per HTTPS erlaubt und werden gegen die im Release
+  veröffentlichte SHA-256-Prüfsumme geprüft (bevorzugt `digest` der GitHub-API, sonst die
+  Prüfsummentabelle in den Release-Notizen). Fehlt die Prüfsumme, ist das Update nicht
+  möglich. Dateien werden vor dem Start der Installation vollständig geprüft; bei
+  Abweichung oder Abbruch wird die Teildatei gelöscht.
+- **Grenzen:** Wie die gesamte Anwendung ist auch der Updater **nicht code-signiert**.
+  Ohne Signaturzertifikat beruhen Prüfsumme und GitHub-API gleichermaßen auf HTTPS/GitHub;
+  das schützt gegen Übertragungsfehler und manipulierte Downloads auf dem Transportweg,
+  aber nicht gegen eine vollständig kompromittierte GitHub-Veröffentlichung. Windows
+  SmartScreen kann beim Start weiterhin warnen. Es werden immer vollständige Pakete
+  geladen (kein Delta-Update), und es gibt keinen automatischen Zwangs-Neustart.
 
 ---
 
@@ -196,8 +261,12 @@ Einstellungen:
 - Über **Öffnen…** oder **Bild öffnen…** ein vorhandenes Bild laden; **Speichern**
   schreibt direkt in die bekannte PNG-Datei, **Speichern unter…** öffnet immer den Dialog.
 - Über **Einstellungen** den Hotkey ändern: Modifikatoren ankreuzen, Taste wählen,
-  Vorschau prüfen, **Übernehmen** (oder **Standard** für Strg+Alt+S). Abbrechen oder Esc
-  schließt den Dialog, ohne etwas zu ändern.
+  Vorschau prüfen, **Übernehmen** (oder **Standard** für Strg+Alt+S). Im selben Dialog
+  lässt sich **Beim Start automatisch nach Updates suchen** ein- oder ausschalten.
+  Abbrechen oder Esc schließt den Dialog, ohne etwas zu ändern.
+- Die Statusleiste zeigt **Nach Updates suchen** bzw. **Update X.Y.Z verfügbar**; ein
+  Klick öffnet den Update-Dialog mit Version, Release-Notizen, Downloadgröße und den
+  Schaltflächen **Herunterladen und installieren** / **Später**.
 - Die Einstellungsdatei wird automatisch gepflegt und muss normalerweise nicht von Hand
   bearbeitet werden. Sie liegt unter `%APPDATA%\ShotDesk\settings.json`.
 
@@ -238,7 +307,7 @@ Parameter:
 | Parameter | Bedeutung |
 | --- | --- |
 | `-Configuration Debug\|Release` | Build-Konfiguration (Standard: `Release`) |
-| `-Version x.y.z` | Version für Publish und Installer (Standard: `0.3.0`) |
+| `-Version x.y.z` | Version für Publish und Installer (Standard: `0.4.0`) |
 | `-SkipTests` | Verifikationssuite überspringen |
 | `-SkipInstaller` | Keinen Installer erzeugen |
 | `-RequireInstaller` | Fehler, wenn Inno Setup nicht gefunden wird |
@@ -251,8 +320,8 @@ dotnet run --project .\tests\ShotDesk.Verification\ShotDesk.Verification.csproj 
 dotnet publish .\src\ShotDesk.App\ShotDesk.App.csproj -c Release -r win-x64 --self-contained true `
   -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
   -p:EnableCompressionInSingleFile=true -p:DebugType=None -p:DebugSymbols=false `
-  -p:Version=0.3.0 -o .\artifacts\publish\win-x64
-& "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" /DAppVersion=0.3.0 .\installer\ShotDesk.iss
+  -p:Version=0.4.0 -o .\artifacts\publish\win-x64
+& "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" /DAppVersion=0.4.0 .\installer\ShotDesk.iss
 ```
 
 ### App-Icon neu erzeugen (optional)
@@ -281,17 +350,23 @@ src/
     PixelRect.cs                 Umrechnung einer Auswahl in ganzzahlige, begrenzte Bildpixel
     AnnotationDocument.cs        Annotationen + Undo/Redo-Historie (max. 100 Schritte)
     Hotkey.cs                    Hotkey-Modell, Tasten-Katalog, Validierung und Anzeige
+    SoftwareVersion.cs           Version parsen (v-Präfix, Suffixe) und vergleichen
     AppSettings.cs               Persistente Einstellungen inkl. Normalisierung
   ShotDesk.App/                  WPF-Anwendung (net10.0-windows)
-    App.xaml(.cs)                Dunkles Theme, Start, Laden der Einstellungen, Einzelinstanz, Fehlerbehandlung
-    MainWindow.xaml(.cs)         Hauptfenster: Aufnahmeablauf, Werkzeugleiste, Öffnen/Speichern, Zoom, Hotkey, Persistenz
-    SettingsWindow.xaml(.cs)     Dialog zur Hotkey-Auswahl mit Validierung und Vorschau
+    App.xaml(.cs)                Dunkles Theme, Start, Update-Helfermodus, Laden der Einstellungen,
+                                 Einzelinstanz, Aufräumen alter Update-Ordner, Fehlerbehandlung
+    MainWindow.xaml(.cs)         Hauptfenster: Aufnahmeablauf, Werkzeugleiste, Öffnen/Speichern, Zoom,
+                                 Hotkey, Update-Status/Prüfung, Persistenz
+    UpdateWindow.xaml(.cs)       Update-Dialog: Prüfung, Release-Infos, Download, Fehler
+    SettingsWindow.xaml(.cs)     Dialog für Hotkey und automatische Update-Prüfung
     Capture/                     CaptureOverlayWindow (Bereich/Fenster), CaptureOverlayView,
                                  WindowCaptureOverlayView, CountdownWindow
     Editor/                      EditorView (Vorschau, Mausgesten, Textfeld, Auswahl, Größengriffe), EditorTool
     Rendering/                   AnnotationRenderer (Vorschau), SoftwareCompositor (Export)
     Services/                    ScreenCapturer, WindowCaptureService, BitmapOperations,
-                                 ClipboardService, SettingsStore, NativeMethods
+                                 ClipboardService, SettingsStore, NativeMethods,
+                                 Update/ (UpdateService, UpdateHelper, UpdateHelperLauncher,
+                                 UpdateChecksum, UpdateInstallation, UpdateHelperCommand, Modelle)
     Assets/app.ico               App-Icon
 tests/
   ShotDesk.Verification/         Abhängigkeitsfreier Testläufer (Konsolen-EXE, eigener STA-Thread)
@@ -299,9 +374,11 @@ tests/
     DesktopSession.cs            Ermittelt getrennte RDP-Sitzungen
     CoreTests.cs                 Kernlogik-Tests (inkl. Geometrie und Größengriffe)
     SettingsTests.cs             Hotkey-, AppSettings- und SettingsStore-Tests
+    UpdateTests.cs               Version, Update-Dienst, Prüfsummen, Helfer (Fakes, kein Netz)
     WindowCaptureTests.cs        Fensterliste, Trefferprüfung, Hover-/Klickauswahl
     IntegrationTests.cs          Rendering, PNG, Aufnahme inkl. Mauszeiger, Zwischenablage
     UiTests.cs                   Oberflächennahe Workflows (Hauptfenster, Einstellungen, Countdown, Overlay)
+    UpdateUiTests.cs             Update-Button, Update-Dialog und Update-Einstellung (Fake-Dienst)
 installer/ShotDesk.iss           Inno-Setup-Skript
 tools/
   Generate-AppIcon.ps1           Erzeugt das App-Icon
@@ -329,6 +406,14 @@ Abgedeckt sind u. a.:
 - Hotkey-Validierung, Tasten-Katalog und Anzeigenamen; Normalisierung ungültiger
   Einstellungen (inkl. `IncludeCursor`); JSON-Roundtrip, fehlende Felder,
   beschädigte/leere/zukünftige Dateien und atomare Schreibweise der Einstellungsdatei.
+- Update-Funktion: Parsen und Vergleichen von Versionen (`SoftwareVersion`); aktuelle
+  Version aus der Assembly; Prüfsummen aus API-Digest und Release-Notizen; GitHub-Antworten
+  über einen Fake-`HttpMessageHandler` (Erfolg, aktuell, 403/429/404/500, Netzwerkfehler,
+  ungültiges JSON, Tag-Fehler, Timeouts, Abbruch); Download mit Fortschritt, Größen- und
+  Hash-Prüfung, HTTPS-Zwang, 300-MB-Limit, Aufräumen der Teildateien; Installations-
+  erkennung; Helfer-Argumente, Helfer-Ablauf portabel/installiert mit Attrappen,
+  Prozess-Warten, Installer-Aufruf, EXE-Ersatz mit Wiederholungen, Launcher/Aufräumen.
+  Die Suite selbst greift nie auf das Netzwerk zu.
 - Pixelgenaue Komposition von Pfeil, Linie, Rechteck, Ellipse, Nummerierung und Text
   (einschließlich Schriftumrissen, Kontrastschrift und ungefüllter Ellipsenmitte).
 - Zuschneiden, atomares PNG-Speichern, Überschreiben, PNG-Roundtrip, Laden gängiger
@@ -344,7 +429,10 @@ Abgedeckt sind u. a.:
   in bekannte PNG-Dateien, Öffnen von PNG/JPEG, Speichern unter, Reset; Anwenden und
   Persistieren von Einstellungen (inkl. Mauszeiger-Option), Hotkey-Wechsel inklusive
   Rollback bei ungültiger Eingabe; Einstellungsdialog; Countdown-Ablauf und Abbruch;
-  Auswahl der passenden Überlagerung für Bereich/Fenster.
+  Auswahl der passenden Überlagerung für Bereich/Fenster; Update-Oberfläche mit
+  Fake-Dienst (automatische und manuelle Prüfung, Fehlerstille, Statusleisten-Button,
+  Update-Dialog mit Prüf-, Update-, Aktuell-, Fehler- und Downloadzustand, Bestätigung
+  und Abbruch, Update-Checkbox in den Einstellungen).
 - Fensteraufnahme: Z-Reihenfolge und Kanten der Trefferprüfung, Zuschneiden auf den
   virtuellen Desktop (auch negative Koordinaten), Shell-Filter, Enumeration nur fremder,
   sichtbarer, nicht minimierter Fenster, Hover-/Klickauswahl und Skalierung der Ansicht.
@@ -352,16 +440,19 @@ Abgedeckt sind u. a.:
 Der letzte Prüfbericht mit Umgebung, Ergebnissen und der Liste dessen, was in dieser
 Umgebung **nicht** ausgeführt werden konnte, steht in [`docs/VERIFIKATION.md`](docs/VERIFIKATION.md).
 
-Kurzfassung des letzten Laufs (Release-Build, 2026-12-29, getrennte RDP-Sitzung):
-**31 bestanden, 0 fehlgeschlagen, 1 übersprungen** (echte Desktopaufnahme).
+Kurzfassung des letzten Laufs (Release-Build, 2026-12-30, getrennte RDP-Sitzung):
+**53 bestanden, 0 fehlgeschlagen, 1 übersprungen** (echte Desktopaufnahme; 54 insgesamt).
 Zusätzlich wurden die portable EXE und der Installer praktisch geprüft (Start, Schließen,
-Einstellungsdatei inkl. `IncludeCursor`, Einzelinstanz, stilles Installieren/Deinstallieren).
+Einstellungsdatei inkl. `AutomaticUpdateCheck`, Einzelinstanz, stilles Installieren und
+Deinstallieren). Ein separater Lauf gegen die echte GitHub-API bestätigte Abruf,
+Asset-Wahl, Download und SHA-256-Prüfsumme des 0.3.0-Release-Assets (Details in
+[`docs/VERIFIKATION.md`](docs/VERIFIKATION.md)).
 
 ---
 
-## Bekannte Einschränkungen von Version 0.3
+## Bekannte Einschränkungen von Version 0.4
 
-ShotDesk 0.3 ist weiterhin ein schlanker, stabiler Kern. Folgendes ist **noch nicht**
+ShotDesk 0.4 ist weiterhin ein schlanker, stabiler Kern. Folgendes ist **noch nicht**
 enthalten bzw. bekannt:
 
 - **Aufnahme:** kein Scroll-Capture, kein Freihand-Aufnahmemodus und keine frei aufnehmbare
@@ -383,9 +474,10 @@ enthalten bzw. bekannt:
   die globale Registrierung wird beim Start geprüft, eine echte Tastenkombination konnte
   in der getrennten Sitzung aber nicht gesendet werden. Der lokale Fallback deckt nur
   das fokussierte ShotDesk-Fenster ab.
-- **Einstellungen:** keine Einstellungen für Standard-Speicherformat, Sprache, Autostart
-  oder Tray-Verhalten. Die Datei wird nur beim Start gelesen; externe Änderungen im
-  laufenden Betrieb werden erst nach einem Neustart wirksam.
+- **Einstellungen:** außer der automatischen Update-Prüfung keine Einstellungen für
+  Standard-Speicherformat, Sprache, Autostart oder Tray-Verhalten. Die Datei wird nur beim
+  Start gelesen; externe Änderungen im laufenden Betrieb werden erst nach einem Neustart
+  wirksam.
 - **Werkzeuge:** kein Freihandstift, keine Unschärfe/Mosaik, keine Sprechblasen und keine
   Pfeil-/Linienkrümmung. Nummern-Plaketten sind immer rund; Text und Nummern lassen sich
   nicht per Griff skalieren (Text über die Schriftgrößen-Auswahl neu setzen, Nummern über
@@ -410,29 +502,43 @@ enthalten bzw. bekannt:
   und korrigiert DPI-Wechsel; dieses Szenario wurde mangels Multi-Monitor-Umgebung
   nicht praktisch geprüft.
 - **Plattform:** nur Windows x64; keine ARM64-Variante, nur deutsche Oberfläche.
-- **Signierung/Verteilung:** keine Code-Signierung, keine automatische Aktualisierung,
-  kein Microsoft-Store-Paket.
+- **Updates:** Die Update-Funktion wurde programmatisch mit Fakes sowie über einen echten
+  API-/Download-Lauf gegen das 0.3.0-Release geprüft. Der komplette interaktive Ablauf
+  (automatische Prüfung mit echtem Hinweis, Dialog, Download aus der App, stiller
+  Installer-Lauf, portabler EXE-Selbstersatz und Neustart) konnte in der getrennten
+  RDP-Sitzung nicht am Bildschirm abgenommen werden; ein End-to-End-Update von 0.3.0 auf
+  0.4.0 ist erst nach Veröffentlichung von 0.4.0 in einer aktiven Sitzung möglich.
+  Unterstützt werden nur stabile Releases des Repositorys `paulpf/ShotDesk` – keine
+  Vorabversionen, keine Delta-Updates, kein Rollback und keine Proxy-Konfiguration in der
+  Oberfläche (es gilt die Systemeinstellung). Der Updater ist nicht signiert (siehe
+  [Updates und Netzwerk](#updates-und-netzwerk)).
+- **Signierung/Verteilung:** keine Code-Signierung; Updates sind möglich, aber wie die App
+  unsigniert und nur über HTTPS und SHA-256-Prüfsumme abgesichert; kein
+  Microsoft-Store-Paket.
 - **Barrierefreiheit:** grundlegende Automatisierungsnamen sind gesetzt, aber
   Bildschirmleser-Unterstützung und vollständige Tastaturbedienung der Zeichenfläche
   sind nicht systematisch geprüft.
 
 ---
 
-## Roadmap (nach 0.3)
+## Roadmap (nach 0.4)
 
 1. **Aufnahme verfeinern:** Scroll-Capture, weitere Verzögerungen, frei aufnehmbare
    Hotkey-Geste, Tray-Icon/Schnellaktionen.
 2. **Editor ausbauen:** Freihand, Unschärfe/Mosaik, Sprechblasen, Drehen von Annotationen,
    freie Farbwahl, Schriftwahl, nachträgliches Bearbeiten von Text.
 3. **Workflow:** mehrere Dokumente/Tabs, Zwischenablage direkt als Bild öffnen,
-   zuletzt verwendete Aufnahmeziele, Projektdatei mit editierbaren Annotationen.
+   zuletzt verwendete Aufnahmeziele, Projektdatei mit editierbaren Annotationen,
+   Update-Kanäle (z. B. Vorabversionen) und Delta-Updates.
 4. **Qualität:** Tests in aktiver Desktop-Sitzung (echte Mausgesten, Mauszeiger im
-   Screenshot, Fenster-Hover, globale Hotkeys, Dateidialoge, Multi-Monitor/DPI),
-   Code-Signierung, ARM64, englische Übersetzung, Barrierefreiheit.
+   Screenshot, Fenster-Hover, globale Hotkeys, Dateidialoge, Multi-Monitor/DPI,
+   End-to-End-Update), Code-Signierung (auch für Updates), ARM64, englische Übersetzung,
+   Barrierefreiheit.
 
 ---
 
 ## Lizenz
 
 MIT – siehe [`LICENSE`](LICENSE). Zur Laufzeit werden keine Drittanbieter-Bibliotheken
-verwendet; Inno Setup wird ausschließlich zum Erstellen des Installers benötigt.
+verwendet; Netzwerkzugriff erfolgt ausschließlich für die Update-Funktion über GitHub.
+Inno Setup wird nur zum Erstellen des Installers benötigt.
